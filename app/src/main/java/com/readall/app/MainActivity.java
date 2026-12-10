@@ -11,6 +11,8 @@ import android.text.*;
 import android.view.*;
 import android.widget.*;
 import androidx.core.content.FileProvider;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
@@ -28,7 +30,7 @@ public class MainActivity extends Activity {
  String shelf="",query=""; Book active; BookSource source; int epoch,page,total,textSize=19;
  boolean rtl,light,checking,inSettings,reading,immersive,pdfText=true,textPage; File pending;
  TextView updateButton; ProgressBar updateProgress; String updateUrl,updateStatus; int updateVersion,downloadPercent; boolean downloading;
- LinearLayout readerTop,readerBottom; int renderId; ReaderTextView textReader; boolean previousTextEnd;
+ LinearLayout readerTop,readerBottom; int renderId; ReaderTextView textReader; boolean previousTextEnd; WindowInsetsCompat readerInsets;
  static class Book {
   String id,uri,title,file,shelf; boolean folder; int page,total,scroll,textOffset; long last;
   Book(JSONObject j){id=j.optString("id");uri=j.optString("uri");title=j.optString("title");file=j.optString("file");shelf=j.optString("shelf");folder=j.optBoolean("folder");page=j.optInt("page");total=j.optInt("total");scroll=j.optInt("scroll");textOffset=j.optInt("textOffset",-1);last=j.optLong("last");}
@@ -48,7 +50,7 @@ public class MainActivity extends Activity {
  TextView btn(String s,Runnable r){TextView t=text(s,15,GREEN);t.setGravity(Gravity.CENTER);t.setPadding(dp(13),dp(10),dp(13),dp(10));t.setMinHeight(dp(48));t.setBackground(buttonBg(PANEL));t.setOnClickListener(v->r.run());return t;}
  void gap(LinearLayout l,int n){View v=new View(this);l.addView(v,l.getOrientation()==LinearLayout.VERTICAL?new LinearLayout.LayoutParams(1,dp(n)):new LinearLayout.LayoutParams(dp(n),1));}
  void weight(LinearLayout l,View v){l.addView(v,new LinearLayout.LayoutParams(0,-2,1));}
- void screen(){fontButton=null;updateButton=null;updateProgress=null;reading=false;immersive=false;textPage=false;textReader=null;previousTextEnd=false;readerTop=null;readerBottom=null;applyReaderBars();root=col();root.setBackgroundColor(BG);root.setPadding(dp(16),dp(12),dp(16),dp(12));setContentView(root);palette();root.setFocusableInTouchMode(true);root.requestFocus();root.setAlpha(0f);root.setTranslationY(dp(8));root.animate().alpha(1f).translationY(0f).setDuration(180).start();}
+ void screen(){readerInsets=null;fontButton=null;updateButton=null;updateProgress=null;reading=false;immersive=false;textPage=false;textReader=null;previousTextEnd=false;readerTop=null;readerBottom=null;applyReaderBars();root=col();root.setBackgroundColor(BG);root.setPadding(dp(16),dp(12),dp(16),dp(12));setContentView(root);palette();root.setFocusableInTouchMode(true);root.requestFocus();root.setAlpha(0f);root.setTranslationY(dp(8));root.animate().alpha(1f).translationY(0f).setDuration(180).start();}
  void toast(String s){Toast.makeText(this,s,Toast.LENGTH_SHORT).show();}
  void closeReader(){save();active=null;inChapters=false;chapters.clear();epoch++;io.execute(()->{if(source!=null){source.close();source=null;}});}
  void library(){closeReader();inSettings=false;screen();LinearLayout bar=row();LinearLayout heading=col();TextView title=text("ReadALL",32,FG);title.setTypeface(uiFont,Typeface.BOLD);heading.addView(title);heading.addView(text("Библиотека",14,MUTED));weight(bar,heading);ImageButton gear=new ImageButton(this);gear.setImageResource(R.drawable.ic_settings);gear.setColorFilter(FG);gear.setBackground(buttonBg(PANEL));gear.setPadding(dp(13),dp(13),dp(13),dp(13));gear.setContentDescription("Настройки");gear.setOnClickListener(v->settings());bar.addView(gear,new LinearLayout.LayoutParams(dp(48),dp(48)));root.addView(bar);gap(root,16);
@@ -84,12 +86,27 @@ public class MainActivity extends Activity {
   TextView heading=text(active.title,18,FG);heading.setTypeface(uiFont,Typeface.BOLD);heading.setMaxLines(1);heading.setEllipsize(TextUtils.TruncateAt.END);weight(readerTop,heading);
   if(!chapters.isEmpty())readerTop.addView(btn("Главы",this::chapterScreen));gap(readerTop,5);readerTop.addView(btn("Aa",this::options));root.addView(readerTop);
   body=col();body.setGravity(Gravity.CENTER);root.addView(body,new LinearLayout.LayoutParams(-1,0,1));
-  readerBottom=row();readerBottom.setPadding(dp(12),dp(10),dp(12),dp(10));readerBottom.addView(btn("‹",()->move(rtl?1:-1)));pageLabel=text("—",14,FG);pageLabel.setGravity(Gravity.CENTER);weight(readerBottom,pageLabel);pageLabel.setOnClickListener(v->jump());readerBottom.addView(btn("›",()->move(rtl?-1:1)));root.addView(readerBottom);show(restore);
+  readerBottom=row();readerBottom.setPadding(dp(12),dp(10),dp(12),dp(10));readerBottom.addView(btn("‹",()->move(rtl?1:-1)));pageLabel=text("—",14,FG);pageLabel.setGravity(Gravity.CENTER);weight(readerBottom,pageLabel);pageLabel.setOnClickListener(v->jump());readerBottom.addView(btn("›",()->move(rtl?-1:1)));root.addView(readerBottom);
+  ViewCompat.setOnApplyWindowInsetsListener(root,(v,insets)->{readerInsets=insets;applyTextSafeArea();return insets;});
+  readerInsets=ViewCompat.getRootWindowInsets(root);ViewCompat.requestApplyInsets(root);show(restore);
  }
  void toggleReaderChrome(){
   if(!reading)return;immersive=!immersive;
   readerTop.setVisibility(immersive?View.GONE:View.VISIBLE);readerBottom.setVisibility(immersive?View.GONE:View.VISIBLE);
-  applyReaderBars();
+  applyReaderBars();applyTextSafeArea();ViewCompat.requestApplyInsets(root);
+ }
+ void applyTextSafeArea(){
+  if(!reading||body==null)return;
+  int left=0,top=0,right=0,bottom=0;
+  if(immersive&&textPage){
+   WindowInsetsCompat insets=readerInsets!=null?readerInsets:ViewCompat.getRootWindowInsets(root);
+   if(insets!=null){
+    Insets cutout=insets.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.displayCutout());
+    Insets status=insets.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.statusBars());
+    left=cutout.left;right=cutout.right;top=Math.max(cutout.top,status.top);bottom=cutout.bottom;
+   }
+  }
+  if(body.getPaddingLeft()!=left||body.getPaddingTop()!=top||body.getPaddingRight()!=right||body.getPaddingBottom()!=bottom)body.setPadding(left,top,right,bottom);
  }
  void applyReaderBars(){
   Window window=getWindow();
@@ -109,11 +126,11 @@ public class MainActivity extends Activity {
  void options(){LinearLayout l=col();l.setPadding(dp(20),dp(8),dp(20),dp(8));Switch direction=new Switch(this);direction.setText("Справа налево");direction.setChecked(rtl);l.addView(direction);boolean pdf=active!=null&&"pdf".equals(BookSource.extension(active.file));Switch reflow=new Switch(this);reflow.setText("PDF как обычный текст");reflow.setChecked(pdfText);if(pdf)l.addView(reflow);TextView label=text("Размер текста: "+textSize,15,FG);l.addView(label);SeekBar size=new SeekBar(this);size.setMax(20);size.setProgress(textSize-12);size.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar s,int p,boolean u){label.setText("Размер текста: "+(p+12));}public void onStartTrackingTouch(SeekBar s){}public void onStopTrackingTouch(SeekBar s){}});l.addView(size);dialog().setTitle("Чтение").setView(l).setNeutralButton("Шрифт",(d,i)->pickReaderFont()).setPositiveButton("Готово",(d,i)->{rtl=direction.isChecked();textSize=size.getProgress()+12;boolean changed=pdf&&pdfText!=reflow.isChecked();if(pdf)pdfText=reflow.isChecked();if(changed&&active!=null){active.scroll=0;active.textOffset=0;}save();if(total>0)show(!changed);}).show();}
  void jump(){if(total==0)return;EditText e=new EditText(this);e.setInputType(InputType.TYPE_CLASS_NUMBER);e.setText(""+(page+1));dialog().setTitle("Страница (1–"+total+")").setView(e).setPositiveButton("Перейти",(d,i)->{try{page=Math.max(0,Math.min(total-1,Integer.parseInt(e.getText().toString())-1));active.scroll=0;active.textOffset=0;previousTextEnd=false;show(false);}catch(Exception ignored){}}).setNegativeButton("Отмена",null).show();}
  void move(int delta){if(active==null)return;if(textReader!=null&&textReader.turn(delta))return;if(page+delta<0||page+delta>=total)return;previousTextEnd=textReader!=null&&delta<0;page+=delta;active.scroll=0;active.textOffset=previousTextEnd?Integer.MAX_VALUE:0;show(false);}
- void show(boolean restore){if(active==null||total==0)return;Book b=active;int g=epoch,index=page,scroll=restore?b.scroll:0,request=++renderId;boolean preferText=pdfText;textPage=false;textReader=null;int offset=previousTextEnd?Integer.MAX_VALUE:(restore?b.textOffset:0);previousTextEnd=false;b.page=index;b.total=total;b.last=System.currentTimeMillis();save();int ci=BookSource.chapterIndex(chapters,index);String progress=(index+1)+" / "+total+"  ·  "+((index+1)*100L/total)+"%";if(ci>=0){BookSource.Chapter c=chapters.get(ci);progress=(index-c.start+1)+" / "+(c.end-c.start)+" · "+(ci+1)+"/"+chapters.size()+" глав";}pageLabel.setText(progress);body.removeAllViews();body.addView(text("Загрузка…",15,MUTED));
+ void show(boolean restore){if(active==null||total==0)return;Book b=active;int g=epoch,index=page,scroll=restore?b.scroll:0,request=++renderId;boolean preferText=pdfText;textPage=false;textReader=null;int offset=previousTextEnd?Integer.MAX_VALUE:(restore?b.textOffset:0);previousTextEnd=false;b.page=index;b.total=total;b.last=System.currentTimeMillis();save();int ci=BookSource.chapterIndex(chapters,index);String progress=(index+1)+" / "+total+"  ·  "+((index+1)*100L/total)+"%";if(ci>=0){BookSource.Chapter c=chapters.get(ci);progress=(index-c.start+1)+" / "+(c.end-c.start)+" · "+(ci+1)+"/"+chapters.size()+" глав";}pageLabel.setText(progress);body.removeAllViews();applyTextSafeArea();body.addView(text("Загрузка…",15,MUTED));
   io.execute(()->{try{if(source==null)return;Object p=source.loadPage(index,preferText);if(p instanceof Bitmap&&index==0&&!cover(b).exists()){try(FileOutputStream out=new FileOutputStream(cover(b))){Bitmap original=(Bitmap)p;float scale=Math.min(1f,360f/Math.max(original.getWidth(),original.getHeight()));Bitmap small=Bitmap.createScaledBitmap(original,Math.max(1,(int)(original.getWidth()*scale)),Math.max(1,(int)(original.getHeight()*scale)),true);small.compress(Bitmap.CompressFormat.JPEG,82,out);if(small!=original)small.recycle();}catch(Exception ignored){}}runOnUiThread(()->{if(g!=epoch||page!=index||inChapters||request!=renderId){if(p instanceof Bitmap)((Bitmap)p).recycle();return;}render(p,b,index,scroll,offset);});}catch(Exception e){runOnUiThread(()->{if(g==epoch&&page==index&&!inChapters&&request==renderId){body.removeAllViews();body.addView(text("Не удалось открыть страницу",16,MUTED));}});}});
  }
  void render(Object p,Book b,int index,int scroll,int offset){
-  body.removeAllViews();body.setBackgroundColor(BG);textPage=!(p instanceof Bitmap);textReader=null;
+  body.removeAllViews();body.setBackgroundColor(BG);textPage=!(p instanceof Bitmap);textReader=null;applyTextSafeArea();
   if(p instanceof Bitmap){
    b.textOffset=-1;
    ReaderImageView im=new ReaderImageView(this,(Bitmap)p,scroll,rtl,new ReaderImageView.Actions(){
