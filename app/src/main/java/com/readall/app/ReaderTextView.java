@@ -6,6 +6,9 @@ import android.graphics.Typeface;
 import android.text.Layout;
 import android.text.StaticLayout;
 import android.text.TextPaint;
+import android.text.SpannableString;
+import android.text.Spanned;
+import android.text.style.*;
 import android.util.TypedValue;
 import android.view.GestureDetector;
 import android.view.MotionEvent;
@@ -19,6 +22,7 @@ final class ReaderTextView extends View {
         void position(int offset,int screenPage,int screenCount);
     }
     private final String content;
+    private final CharSequence styled;
     private final TextPaint paint=new TextPaint(TextPaint.ANTI_ALIAS_FLAG);
     private final Actions actions;
     private final boolean rtl;
@@ -29,13 +33,14 @@ final class ReaderTextView extends View {
     private int anchor,legacyScroll,current;
     private float downX,downY;
     private boolean multi;
-    ReaderTextView(Context context,String content,Typeface font,int fontSize,int color,int offset,int scroll,boolean rtl,Actions actions){
+    ReaderTextView(Context context,BookText book,Typeface font,int fontSize,int color,int offset,int scroll,boolean rtl,Actions actions){
         super(context);
-        this.content=content;this.rtl=rtl;this.actions=actions;anchor=offset;legacyScroll=scroll;
+        this.content=book.text;this.rtl=rtl;this.actions=actions;anchor=offset;legacyScroll=scroll;
         margin=Math.round(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP,18,getResources().getDisplayMetrics()));
         vertical=Math.round(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP,12,getResources().getDisplayMetrics()));
         paint.setTypeface(font);paint.setColor(color);
         paint.setTextSize(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP,fontSize,getResources().getDisplayMetrics()));
+        styled=format(book,paint.getTextSize());
         setFocusable(true);setClickable(true);
         gesture=new GestureDetector(context,new GestureDetector.SimpleOnGestureListener(){
             @Override public boolean onDown(MotionEvent e){return true;}
@@ -49,11 +54,48 @@ final class ReaderTextView extends View {
             }
         });
     }
+    private static CharSequence format(BookText book,float em){
+        SpannableString s=new SpannableString(book.text);
+        for(int i=0;i<book.blocks.size();i++){
+            BookText.Block b=book.blocks.get(i);
+            int start=book.offsets[i],end=start+b.text.length();
+            int paragraphEnd=i+1<book.blocks.size()?book.offsets[i+1]:s.length();
+            if(start>=end)continue;
+            int indent=Math.round(em*1.35f),quote=Math.round(em*.85f);
+            switch(b.kind){
+                case HEADING:
+                case SUBHEADING:
+                    s.setSpan(new AlignmentSpan.Standard(Layout.Alignment.ALIGN_CENTER),start,paragraphEnd,Spanned.SPAN_PARAGRAPH);
+                    s.setSpan(new StyleSpan(Typeface.BOLD),start,end,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                    s.setSpan(new RelativeSizeSpan(b.kind==BookText.Kind.HEADING?1.32f:1.13f),start,end,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                    break;
+                case PARAGRAPH:
+                    s.setSpan(new LeadingMarginSpan.Standard(indent,0),start,paragraphEnd,Spanned.SPAN_PARAGRAPH);break;
+                case QUOTE:
+                    s.setSpan(new LeadingMarginSpan.Standard(quote,quote),start,paragraphEnd,Spanned.SPAN_PARAGRAPH);
+                    s.setSpan(new StyleSpan(Typeface.ITALIC),start,end,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);break;
+                case VERSE:
+                    s.setSpan(new LeadingMarginSpan.Standard(quote,quote),start,paragraphEnd,Spanned.SPAN_PARAGRAPH);break;
+                case CENTER:
+                    s.setSpan(new AlignmentSpan.Standard(Layout.Alignment.ALIGN_CENTER),start,paragraphEnd,Spanned.SPAN_PARAGRAPH);break;
+                case RIGHT:
+                    s.setSpan(new AlignmentSpan.Standard(Layout.Alignment.ALIGN_OPPOSITE),start,paragraphEnd,Spanned.SPAN_PARAGRAPH);break;
+                default:break;
+            }
+            for(BookText.Mark m:b.marks){
+                int a=start+m.start,z=start+m.end,weight=m.style&3;
+                if(weight!=0)s.setSpan(new StyleSpan(weight),a,z,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                if((m.style&4)!=0)s.setSpan(new UnderlineSpan(),a,z,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                if((m.style&8)!=0)s.setSpan(new StrikethroughSpan(),a,z,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            }
+        }
+        return s;
+    }
     @Override public boolean performClick(){super.performClick();actions.toggle();return true;}
     @Override protected void onSizeChanged(int w,int h,int oldw,int oldh){
         if(w<=2*margin||h<=2*vertical)return;
         if(layout!=null&&!starts.isEmpty())anchor=layout.getLineStart(starts.get(current));
-        layout=StaticLayout.Builder.obtain(content,0,content.length(),paint,w-2*margin)
+        layout=StaticLayout.Builder.obtain(styled,0,styled.length(),paint,w-2*margin)
                 .setAlignment(Layout.Alignment.ALIGN_NORMAL).setIncludePad(true)
                 .setLineSpacing(vertical/4f,1.08f)
                 .setBreakStrategy(android.graphics.text.LineBreaker.BREAK_STRATEGY_HIGH_QUALITY)
