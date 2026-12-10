@@ -1,12 +1,20 @@
-<resources><style name="AppTheme" parent="android:style/Theme.Material.Light.NoActionBar"><item name="android:fontFamily">@font/pixelify_sans</item><item name="android:windowLightStatusBar">true</item><item name="android:windowLightNavigationBar">true</item><item name="android:statusBarColor">#FAFAFA</item><item name="android:navigationBarColor">#FAFAFA</item><item name="android:windowBackground">#FAFAFA</item><item name="android:colorAccent">#555555</item><item name="android:windowActionModeOverlay">true</item></style><style name="AppThemeDark" parent="android:style/Theme.Material.NoActionBar"><item name="android:fontFamily">@font/pixelify_sans</item><item name="android:windowLightStatusBar">false</item><item name="android:windowLightNavigationBar">false</item><item name="android:statusBarColor">#101010</item><item name="android:navigationBarColor">#101010</item><item name="android:windowBackground">#101010</item><item name="android:colorAccent">#DDDDDD</item><item name="android:windowActionModeOverlay">true</item></style>
+<resources><style name="AppTheme" parent="android:style/Theme.Material.Light.NoActionBar"><item name="android:fontFamily">sans-serif</item><item name="android:windowLightStatusBar">true</item><item name="android:windowLightNavigationBar">true</item><item name="android:statusBarColor">#FAFAFA</item><item name="android:navigationBarColor">#FAFAFA</item><item name="android:windowBackground">#FAFAFA</item><item name="android:colorAccent">#555555</item><item name="android:windowActionModeOverlay">true</item></style><style name="AppThemeDark" parent="android:style/Theme.Material.NoActionBar"><item name="android:fontFamily">sans-serif</item><item name="android:windowLightStatusBar">false</item><item name="android:windowLightNavigationBar">false</item><item name="android:statusBarColor">#101010</item><item name="android:navigationBarColor">#101010</item><item name="android:windowBackground">#101010</item><item name="android:colorAccent">#DDDDDD</item><item name="android:windowActionModeOverlay">true</item></style>
 <style name="ReadAllDialog" parent="android:style/Theme.Material.Light.Dialog.Alert">
-    <item name="android:fontFamily">@font/pixelify_sans</item>
+    <item name="android:fontFamily">sans-serif</item>
     <item name="android:colorAccent">#555555</item>
     <item name="android:windowActionModeOverlay">true</item>
 </style>
 <style name="ReadAllDialogDark" parent="android:style/Theme.Material.Dialog.Alert">
-    <item name="android:fontFamily">@font/pixelify_sans</item>
+    <item name="android:fontFamily">sans-serif</item>
     <item name="android:colorAccent">#DDDDDD</item>
+    <item name="android:windowActionModeOverlay">true</item>
+</style>
+<style name="ReadAllDialogSepia" parent="android:style/Theme.Material.Light.Dialog.Alert">
+    <item name="android:fontFamily">sans-serif</item>
+    <item name="android:colorAccent">#756048</item>
+    <item name="android:colorBackground">#F3E5C9</item>
+    <item name="android:textColorPrimary">#493723</item>
+    <item name="android:textColorSecondary">#756048</item>
     <item name="android:windowActionModeOverlay">true</item>
 </style>
 </resources>

@@ -91,6 +91,7 @@ final class ReaderTextView extends View {
         }
         return s;
     }
+    void setReadingColor(int color){paint.setColor(color);invalidate();}
     @Override public boolean performClick(){super.performClick();actions.toggle();return true;}
     @Override protected void onSizeChanged(int w,int h,int oldw,int oldh){
         if(w<=2*margin||h<=2*vertical)return;

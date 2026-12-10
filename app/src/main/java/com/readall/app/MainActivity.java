@@ -23,7 +23,7 @@ import java.util.*;
 import java.util.concurrent.*;
 
 public class MainActivity extends Activity {
- int BG,PANEL,FG,MUTED,GREEN,LINE; Typeface uiFont; ReaderFonts readerFonts; String readerFont; TextView fontButton; boolean dark; ArrayList<BookSource.Chapter> chapters=new ArrayList<>(); boolean inChapters;
+ int BG,PANEL,FG,MUTED,GREEN,LINE; Typeface uiFont; ReaderFonts readerFonts; String readerFont; int readerTheme; TextView fontButton; boolean dark; ArrayList<BookSource.Chapter> chapters=new ArrayList<>(); boolean inChapters;
  final ExecutorService io=Executors.newSingleThreadExecutor(),net=Executors.newSingleThreadExecutor();
  final ArrayList<Book> books=new ArrayList<>();final ArrayList<String> shelves=new ArrayList<>();
  android.content.SharedPreferences prefs; LinearLayout root,grid,body; TextView pageLabel;
@@ -36,10 +36,20 @@ public class MainActivity extends Activity {
   Book(JSONObject j){id=j.optString("id");uri=j.optString("uri");title=j.optString("title");file=j.optString("file");shelf=j.optString("shelf");folder=j.optBoolean("folder");page=j.optInt("page");total=j.optInt("total");scroll=j.optInt("scroll");textOffset=j.optInt("textOffset",-1);last=j.optLong("last");}
   JSONObject json()throws JSONException{return new JSONObject().put("id",id).put("uri",uri).put("title",title).put("file",file).put("shelf",shelf).put("folder",folder).put("page",page).put("total",total).put("scroll",scroll).put("textOffset",textOffset).put("last",last);}
  }
- @Override public void onCreate(Bundle b){prefs=getSharedPreferences("readall",Context.MODE_PRIVATE);setTheme(prefs.getBoolean("dark",false)?R.style.AppThemeDark:R.style.AppTheme);super.onCreate(b);uiFont=getResources().getFont(R.font.pixelify_sans);readerFonts=new ReaderFonts(this);readerFont=prefs.getString("readerFont",ReaderFonts.DEFAULT);try{JSONArray a=new JSONArray(prefs.getString("books","[]"));for(int i=0;i<a.length();i++)books.add(new Book(a.getJSONObject(i)));a=new JSONArray(prefs.getString("shelves","[]"));for(int i=0;i<a.length();i++)shelves.add(a.getString(i));}catch(Exception ignored){}rtl=prefs.getBoolean("rtl",false);pdfText=prefs.getBoolean("pdfText",true);dark=prefs.getBoolean("dark",false);light=!dark;palette();textSize=prefs.getInt("size",19);if(b!=null&&b.getBoolean("settings"))settings();else library();}
- void save(){try{JSONArray a=new JSONArray(),s=new JSONArray();for(Book b:books)a.put(b.json());for(String sh:shelves)s.put(sh);prefs.edit().putString("books",a.toString()).putString("shelves",s.toString()).putBoolean("rtl",rtl).putBoolean("pdfText",pdfText).putBoolean("dark",dark).putString("readerFont",readerFont).putInt("size",textSize).apply();}catch(Exception ignored){}}
- void palette(){BG=dark?0xff101010:0xfffafafa;PANEL=dark?0xff1d1d1d:0xffefefef;FG=dark?0xffeeeeee:0xff181818;MUTED=dark?0xffaaaaaa:0xff626262;GREEN=FG;LINE=dark?0xff414141:0xffd3d3d3;getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(BG));getWindow().getDecorView().setBackgroundColor(BG);getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(BG);WindowInsetsControllerCompat bars=WindowCompat.getInsetsController(getWindow(),getWindow().getDecorView());bars.setAppearanceLightStatusBars(!dark);bars.setAppearanceLightNavigationBars(!dark);}
- AlertDialog.Builder dialog(){return new AlertDialog.Builder(new ContextThemeWrapper(this,dark?R.style.ReadAllDialogDark:R.style.ReadAllDialog));}
+ @Override public void onCreate(Bundle b){prefs=getSharedPreferences("readall",Context.MODE_PRIVATE);setTheme(prefs.getBoolean("dark",false)?R.style.AppThemeDark:R.style.AppTheme);super.onCreate(b);uiFont=Typeface.SANS_SERIF;readerFonts=new ReaderFonts(this);readerFont=prefs.getString("readerFont",ReaderFonts.DEFAULT);try{JSONArray a=new JSONArray(prefs.getString("books","[]"));for(int i=0;i<a.length();i++)books.add(new Book(a.getJSONObject(i)));a=new JSONArray(prefs.getString("shelves","[]"));for(int i=0;i<a.length();i++)shelves.add(a.getString(i));}catch(Exception ignored){}rtl=prefs.getBoolean("rtl",false);pdfText=prefs.getBoolean("pdfText",true);dark=prefs.getBoolean("dark",false);readerTheme=Math.max(0,Math.min(2,prefs.getInt("readerTheme",dark?1:0)));light=!dark;palette();textSize=prefs.getInt("size",19);if(b!=null&&b.getBoolean("settings"))settings();else library();}
+ void save(){try{JSONArray a=new JSONArray(),s=new JSONArray();for(Book b:books)a.put(b.json());for(String sh:shelves)s.put(sh);prefs.edit().putString("books",a.toString()).putString("shelves",s.toString()).putBoolean("rtl",rtl).putBoolean("pdfText",pdfText).putBoolean("dark",dark).putString("readerFont",readerFont).putInt("readerTheme",readerTheme).putInt("size",textSize).apply();}catch(Exception ignored){}}
+ boolean darkPalette(){return reading?readerTheme==1:dark;}
+ void palette(){
+  boolean night=darkPalette(),sepia=reading&&readerTheme==2;
+  BG=sepia?0xfff3e5c9:night?0xff101010:0xfffafafa;
+  PANEL=sepia?0xffe6d5b5:night?0xff1d1d1d:0xffefefef;
+  FG=sepia?0xff493723:night?0xffeeeeee:0xff181818;
+  MUTED=sepia?0xff756048:night?0xffaaaaaa:0xff626262;
+  LINE=sepia?0xffc7b28e:night?0xff414141:0xffd3d3d3;GREEN=FG;
+  getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(BG));getWindow().getDecorView().setBackgroundColor(BG);
+  applyReaderBars();
+ }
+ AlertDialog.Builder dialog(){return new AlertDialog.Builder(new ContextThemeWrapper(this,reading&&readerTheme==2?R.style.ReadAllDialogSepia:darkPalette()?R.style.ReadAllDialogDark:R.style.ReadAllDialog));}
  int dp(float n){return Math.round(n*getResources().getDisplayMetrics().density);}
  Drawable bg(int c){return PixelUi.frame(this,c,c==FG?FG:LINE);}
  Drawable buttonBg(int c){return PixelUi.button(this,c,c==FG?FG:LINE,c==FG?FG:BG);}
@@ -47,10 +57,10 @@ public class MainActivity extends Activity {
  LinearLayout col(){LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.VERTICAL);return l;}
  LinearLayout row(){LinearLayout l=new LinearLayout(this);l.setGravity(Gravity.CENTER_VERTICAL);return l;}
  TextView text(String s,int size,int c){TextView t=new TextView(this);t.setText(s);t.setTextColor(c);t.setTextSize(size);t.setTypeface(uiFont);return t;}
- TextView btn(String s,Runnable r){TextView t=text(s,15,GREEN);t.setGravity(Gravity.CENTER);t.setPadding(dp(13),dp(10),dp(13),dp(10));t.setMinHeight(dp(48));t.setBackground(buttonBg(PANEL));t.setOnClickListener(v->r.run());return t;}
+ TextView btn(String s,Runnable r){TextView t=text(s,15,GREEN);t.setGravity(Gravity.CENTER);t.setPadding(dp(13),dp(10),dp(13),dp(10));t.setMinHeight(dp(48));t.setBackground(buttonBg(PANEL));t.setTag("reader-button");t.setOnClickListener(v->r.run());return t;}
  void gap(LinearLayout l,int n){View v=new View(this);l.addView(v,l.getOrientation()==LinearLayout.VERTICAL?new LinearLayout.LayoutParams(1,dp(n)):new LinearLayout.LayoutParams(dp(n),1));}
  void weight(LinearLayout l,View v){l.addView(v,new LinearLayout.LayoutParams(0,-2,1));}
- void screen(){readerInsets=null;fontButton=null;updateButton=null;updateProgress=null;reading=false;immersive=false;textPage=false;textReader=null;previousTextEnd=false;readerTop=null;readerBottom=null;applyReaderBars();root=col();root.setBackgroundColor(BG);root.setPadding(dp(16),dp(12),dp(16),dp(12));setContentView(root);palette();root.setFocusableInTouchMode(true);root.requestFocus();root.setAlpha(0f);root.setTranslationY(dp(8));root.animate().alpha(1f).translationY(0f).setDuration(180).start();}
+ void screen(){readerInsets=null;fontButton=null;updateButton=null;updateProgress=null;reading=false;immersive=false;textPage=false;textReader=null;previousTextEnd=false;readerTop=null;readerBottom=null;palette();root=col();root.setBackgroundColor(BG);root.setPadding(dp(16),dp(12),dp(16),dp(12));setContentView(root);root.setFocusableInTouchMode(true);root.requestFocus();root.setAlpha(0f);root.setTranslationY(dp(8));root.animate().alpha(1f).translationY(0f).setDuration(180).start();}
  void toast(String s){Toast.makeText(this,s,Toast.LENGTH_SHORT).show();}
  void closeReader(){save();active=null;inChapters=false;chapters.clear();epoch++;io.execute(()->{if(source!=null){source.close();source=null;}});}
  void library(){closeReader();inSettings=false;screen();LinearLayout bar=row();LinearLayout heading=col();TextView title=text("ReadALL",32,FG);title.setTypeface(uiFont,Typeface.BOLD);heading.addView(title);heading.addView(text("Библиотека",14,MUTED));weight(bar,heading);ImageButton gear=new ImageButton(this);gear.setImageResource(R.drawable.ic_settings);gear.setColorFilter(FG);gear.setBackground(buttonBg(PANEL));gear.setPadding(dp(13),dp(13),dp(13),dp(13));gear.setContentDescription("Настройки");gear.setOnClickListener(v->settings());bar.addView(gear,new LinearLayout.LayoutParams(dp(48),dp(48)));root.addView(bar);gap(root,16);
@@ -81,7 +91,7 @@ public class MainActivity extends Activity {
   for(BookSource.Chapter c:chapters){LinearLayout item=row();item.setPadding(dp(6),dp(14),dp(6),dp(14));LinearLayout info=col();TextView name=text(c.name,18,FG);name.setTypeface(uiFont,Typeface.BOLD);info.addView(name);info.addView(text((c.end-c.start)+" стр."+(page>=c.start&&page<c.end&&active.total>0?" · Текущая глава":""),13,MUTED));weight(item,info);item.addView(text("›",24,MUTED));list.addView(item);item.setOnClickListener(v->enterReader(c.start,false));View line=new View(this);line.setBackgroundColor(LINE);list.addView(line,new LinearLayout.LayoutParams(-1,dp(1)));}
  }
  void enterReader(int target,boolean restore){
-  if(active==null)return;inChapters=false;page=target;if(!restore){active.scroll=0;active.textOffset=0;}screen();reading=true;root.setPadding(0,0,0,0);
+  if(active==null)return;inChapters=false;page=target;if(!restore){active.scroll=0;active.textOffset=0;}screen();reading=true;palette();root.setBackgroundColor(BG);root.setPadding(0,0,0,0);
   readerTop=row();readerTop.setPadding(dp(12),dp(10),dp(12),dp(10));readerTop.addView(btn("‹",()->{if(!chapters.isEmpty())chapterScreen();else library();}));gap(readerTop,10);
   TextView heading=text(active.title,18,FG);heading.setTypeface(uiFont,Typeface.BOLD);heading.setMaxLines(1);heading.setEllipsize(TextUtils.TruncateAt.END);weight(readerTop,heading);
   if(!chapters.isEmpty())readerTop.addView(btn("Главы",this::chapterScreen));gap(readerTop,5);readerTop.addView(btn("Aa",this::options));root.addView(readerTop);
@@ -118,12 +128,30 @@ public class MainActivity extends Activity {
   window.setStatusBarContrastEnforced(!full);window.setNavigationBarContrastEnforced(!full);
   window.setStatusBarColor(full?Color.TRANSPARENT:BG);window.setNavigationBarColor(full?Color.TRANSPARENT:BG);
   WindowInsetsControllerCompat bars=WindowCompat.getInsetsController(window,window.getDecorView());
-  bars.setAppearanceLightStatusBars(!dark);bars.setAppearanceLightNavigationBars(!dark);
+  bars.setAppearanceLightStatusBars(!darkPalette());bars.setAppearanceLightNavigationBars(!darkPalette());
   if(full){bars.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);bars.hide(WindowInsetsCompat.Type.systemBars());}
   else bars.show(WindowInsetsCompat.Type.systemBars());
  }
  @Override public void onWindowFocusChanged(boolean focus){super.onWindowFocusChanged(focus);if(focus&&reading&&immersive)applyReaderBars();}
- void options(){LinearLayout l=col();l.setPadding(dp(20),dp(8),dp(20),dp(8));Switch direction=new Switch(this);direction.setText("Справа налево");direction.setChecked(rtl);l.addView(direction);boolean pdf=active!=null&&"pdf".equals(BookSource.extension(active.file));Switch reflow=new Switch(this);reflow.setText("PDF как обычный текст");reflow.setChecked(pdfText);if(pdf)l.addView(reflow);TextView label=text("Размер текста: "+textSize,15,FG);l.addView(label);SeekBar size=new SeekBar(this);size.setMax(20);size.setProgress(textSize-12);size.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar s,int p,boolean u){label.setText("Размер текста: "+(p+12));}public void onStartTrackingTouch(SeekBar s){}public void onStopTrackingTouch(SeekBar s){}});l.addView(size);dialog().setTitle("Чтение").setView(l).setNeutralButton("Шрифт",(d,i)->pickReaderFont()).setPositiveButton("Готово",(d,i)->{rtl=direction.isChecked();textSize=size.getProgress()+12;boolean changed=pdf&&pdfText!=reflow.isChecked();if(pdf)pdfText=reflow.isChecked();if(changed&&active!=null){active.scroll=0;active.textOffset=0;}save();if(total>0)show(!changed);}).show();}
+ void options(){LinearLayout l=col();l.setPadding(dp(20),dp(8),dp(20),dp(8));
+  l.addView(text("Оформление чтения",15,FG));gap(l,8);
+  LinearLayout themes=row();String[] themeNames={"Белая","Чёрная","Сепия"};int[] themeBg={0xfffafafa,0xff101010,0xfff3e5c9},themeFg={0xff181818,0xffeeeeee,0xff493723};int[] choice={readerTheme};TextView[] swatches=new TextView[3];
+  Runnable select=()->{for(int j=0;j<3;j++){swatches[j].setText((choice[0]==j?"✓ ":"")+themeNames[j]);swatches[j].setBackground(PixelUi.frame(this,themeBg[j],choice[0]==j?themeFg[j]:0xff999999));}};
+  for(int j=0;j<3;j++){final int mode=j;TextView v=text(themeNames[j],13,themeFg[j]);v.setGravity(Gravity.CENTER);v.setMinHeight(dp(48));v.setPadding(dp(3),dp(6),dp(3),dp(6));v.setOnClickListener(w->{choice[0]=mode;select.run();});swatches[j]=v;weight(themes,v);if(j<2)gap(themes,6);}select.run();l.addView(themes);gap(l,14);Switch direction=new Switch(this);direction.setText("Справа налево");direction.setChecked(rtl);l.addView(direction);boolean pdf=active!=null&&"pdf".equals(BookSource.extension(active.file));Switch reflow=new Switch(this);reflow.setText("PDF как обычный текст");reflow.setChecked(pdfText);if(pdf)l.addView(reflow);TextView label=text("Размер текста: "+textSize,15,FG);l.addView(label);SeekBar size=new SeekBar(this);size.setMax(20);size.setProgress(textSize-12);size.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar s,int p,boolean u){label.setText("Размер текста: "+(p+12));}public void onStartTrackingTouch(SeekBar s){}public void onStopTrackingTouch(SeekBar s){}});l.addView(size);dialog().setTitle("Чтение").setView(l).setNeutralButton("Шрифт",(d,i)->{applyReadingOptions(choice[0],direction.isChecked(),size.getProgress()+12,pdf,reflow.isChecked());pickReaderFont();}).setPositiveButton("Готово",(d,i)->applyReadingOptions(choice[0],direction.isChecked(),size.getProgress()+12,pdf,reflow.isChecked())).show();}
+ void applyReadingOptions(int theme,boolean direction,int size,boolean pdf,boolean reflow){
+  boolean changed=pdf&&pdfText!=reflow,layoutChanged=rtl!=direction||textSize!=size||changed;
+  readerTheme=theme;rtl=direction;textSize=size;if(pdf)pdfText=reflow;
+  if(changed&&active!=null){active.scroll=0;active.textOffset=0;}
+  if(reading){
+   palette();root.setBackgroundColor(BG);body.setBackgroundColor(BG);recolorReaderBar(readerTop);recolorReaderBar(readerBottom);
+   if(textReader!=null)textReader.setReadingColor(FG);
+  }
+  save();if(total>0&&layoutChanged)show(!changed);
+ }
+ void recolorReaderBar(LinearLayout bar){
+  if(bar==null)return;bar.setBackgroundColor(BG);
+  for(int i=0;i<bar.getChildCount();i++){View v=bar.getChildAt(i);if(v instanceof TextView){TextView t=(TextView)v;t.setTextColor(FG);if("reader-button".equals(t.getTag()))t.setBackground(buttonBg(PANEL));}}
+ }
  void jump(){if(total==0)return;EditText e=new EditText(this);e.setInputType(InputType.TYPE_CLASS_NUMBER);e.setText(""+(page+1));dialog().setTitle("Страница (1–"+total+")").setView(e).setPositiveButton("Перейти",(d,i)->{try{page=Math.max(0,Math.min(total-1,Integer.parseInt(e.getText().toString())-1));active.scroll=0;active.textOffset=0;previousTextEnd=false;show(false);}catch(Exception ignored){}}).setNegativeButton("Отмена",null).show();}
  void move(int delta){if(active==null)return;if(textReader!=null&&textReader.turn(delta))return;if(page+delta<0||page+delta>=total)return;previousTextEnd=textReader!=null&&delta<0;page+=delta;active.scroll=0;active.textOffset=previousTextEnd?Integer.MAX_VALUE:0;show(false);}
  void show(boolean restore){if(active==null||total==0)return;Book b=active;int g=epoch,index=page,scroll=restore?b.scroll:0,request=++renderId;boolean preferText=pdfText;textPage=false;textReader=null;int offset=previousTextEnd?Integer.MAX_VALUE:(restore?b.textOffset:0);previousTextEnd=false;b.page=index;b.total=total;b.last=System.currentTimeMillis();save();int ci=BookSource.chapterIndex(chapters,index);String progress=(index+1)+" / "+total+"  ·  "+((index+1)*100L/total)+"%";if(ci>=0){BookSource.Chapter c=chapters.get(ci);progress=(index-c.start+1)+" / "+(c.end-c.start)+" · "+(ci+1)+"/"+chapters.size()+" глав";}pageLabel.setText(progress);body.removeAllViews();applyTextSafeArea();body.addView(text("Загрузка…",15,MUTED));
@@ -157,7 +185,7 @@ public class MainActivity extends Activity {
   ScrollView sc=new ScrollView(this);LinearLayout content=col();sc.addView(content);root.addView(sc,new LinearLayout.LayoutParams(-1,0,1));
   TextView brand=text("ReadALL",30,FG);brand.setTypeface(uiFont,Typeface.BOLD);content.addView(brand);
   try{content.addView(text("Версия "+getPackageManager().getPackageInfo(getPackageName(),0).versionName,14,MUTED));}catch(Exception ignored){}
-  gap(content,20);content.addView(text("Оформление",18,FG));gap(content,8);LinearLayout themes=row();TextView white=btn("Белая",()->switchTheme(false)),black=btn("Чёрная",()->switchTheme(true));TextView selected=dark?black:white;selected.setBackground(buttonBg(FG));selected.setTextColor(BG);weight(themes,white);gap(themes,8);weight(themes,black);content.addView(themes);gap(content,20);
+  gap(content,20);content.addView(text("Оформление приложения",18,FG));gap(content,8);LinearLayout themes=row();TextView white=btn("Белая",()->switchTheme(false)),black=btn("Чёрная",()->switchTheme(true));TextView selected=dark?black:white;selected.setBackground(buttonBg(FG));selected.setTextColor(BG);weight(themes,white);gap(themes,8);weight(themes,black);content.addView(themes);gap(content,20);
   content.addView(text("Шрифт чтения",18,FG));gap(content,8);fontButton=btn(readerFonts.name(readerFont)+"  ›",this::pickReaderFont);content.addView(fontButton);gap(content,24);
   content.addView(btn("Очистить кеш манги",()->dialog().setTitle("Очистить кеш?").setMessage("Скачанные копии и индекс глав будут удалены. Книги и прогресс останутся.").setPositiveButton("Очистить",(d,i)->io.execute(()->{new MangaCache(this).clear();runOnUiThread(()->toast("Кеш очищен"));})).setNegativeButton("Отмена",null).show()));gap(content,12);
   content.addView(btn("GitHub",()->startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("https://github.com/josywtf-gif/ReadALL")))));gap(content,15);content.addView(text("Устанавливай APK только из официального репозитория ReadALL.",14,MUTED));
