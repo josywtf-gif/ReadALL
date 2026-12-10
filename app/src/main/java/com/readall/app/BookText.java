@@ -74,7 +74,7 @@ final class BookText {
             boolean indent=line.startsWith("\t")||line.startsWith("  ")||line.startsWith("\u2003");
             if(indent||!wrapped)flush(result,pending);
             if(pending.length()>0)pending.append('\n');
-            pending.append(s);
+            pending.append(line.trim());
         }
         flush(result,pending);return result;
     }
