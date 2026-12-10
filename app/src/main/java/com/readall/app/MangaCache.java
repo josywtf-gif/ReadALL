@@ -10,7 +10,9 @@ final class MangaCache {
     static final long LIMIT=256L*1024*1024, INDEX_TTL=24L*60*60*1000;
     interface Input { InputStream open() throws IOException; }
     private final File dir;
-    MangaCache(Context ctx){dir=new File(ctx.getCacheDir(),"manga-v1");}
+    private final long limit;
+    MangaCache(Context ctx){this(new File(ctx.getCacheDir(),"manga-v1"),LIMIT);}
+    MangaCache(File dir,long limit){this.dir=dir;this.limit=limit;}
     private File path(String key) throws IOException {
         try {
             byte[] digest=MessageDigest.getInstance("SHA-256").digest(key.getBytes(StandardCharsets.UTF_8));
@@ -40,7 +42,7 @@ final class MangaCache {
             try(InputStream in=source.open();OutputStream out=new FileOutputStream(part)){
                 byte[] buf=new byte[65536];int n;while((n=in.read(buf))!=-1)out.write(buf,0,n);
             }
-            if(part.length()>LIMIT){
+            if(part.length()>limit){
                 transientFiles.add(part);keep=true;return part;
             }
             trim(part.length(),dest,part);
@@ -53,7 +55,7 @@ final class MangaCache {
         for(File f:files)if(!f.equals(dest)&&!f.equals(part)&&!f.getName().endsWith(".part"))total+=f.length();
         Arrays.sort(files,Comparator.comparingLong(File::lastModified));
         for(File f:files){
-            if(total<=LIMIT)break;
+            if(total<=limit)break;
             if(f.equals(dest)||f.equals(part)||f.getName().endsWith(".part"))continue;
             long len=f.length();if(f.delete())total-=len;
         }
