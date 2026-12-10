@@ -1,6 +1,7 @@
 package com.readall.app;
 
 import android.content.Context;
+import android.database.Cursor;
 import android.graphics.*;
 import android.graphics.pdf.PdfRenderer;
 import android.net.Uri;
@@ -154,22 +155,27 @@ final class BookCover {
         if(ext.equals("epub")||BookSource.archive(name))return archive(source,uri,name,result);
         if(BookSource.image(name))return decode(BookSource.read(source.input(uri),MAX_IMAGE));
         if(ext.equals("pdf")){
-            try(ParcelFileDescriptor fd=ParcelFileDescriptor.open(source.copy(uri),ParcelFileDescriptor.MODE_READ_ONLY)){
-                try(PdfRenderer pdf=new PdfRenderer(fd.dup())){
+            ParcelFileDescriptor fd=ParcelFileDescriptor.open(source.copy(uri),ParcelFileDescriptor.MODE_READ_ONLY);
+            PdfRenderer renderer;try{renderer=new PdfRenderer(fd);}catch(Exception e){fd.close();throw e;}
+            try(PdfRenderer pdf=renderer){
                     if(pdf.getPageCount()==0)return null;
                     try(PdfRenderer.Page pg=pdf.openPage(0)){
                         float s=(float)SIZE/Math.max(pg.getWidth(),pg.getHeight());
                         Bitmap b=Bitmap.createBitmap(Math.max(1,Math.round(pg.getWidth()*s)),Math.max(1,Math.round(pg.getHeight()*s)),Bitmap.Config.ARGB_8888);
                         b.eraseColor(Color.WHITE);pg.render(b,null,null,PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);return b;
                     }
-                }
             }
         }
         return null;
     }
     private static Bitmap folder(BookSource source,Uri tree,String id,int depth,Result result) throws Exception {
         if(depth>32)return null;
-        ArrayList<BookSource.Child> children=source.children(tree,id);
+        ArrayList<BookSource.Child> children=new ArrayList<>();
+        Uri childUri=DocumentsContract.buildChildDocumentsUriUsingTree(tree,id);
+        try(Cursor q=source.ctx.getContentResolver().query(childUri,new String[]{"document_id","_display_name","mime_type"},null,null,null)){
+            if(q==null)return null;
+            while(q.moveToNext()){String name=q.getString(1);if(name!=null&&!name.startsWith("."))children.add(new BookSource.Child(q.getString(0),name,q.getString(2),""));}
+        }
         children.sort((a,b)->{
             int x=BookSource.image(a.name)?coverRank(a.name):2,y=BookSource.image(b.name)?coverRank(b.name):2;
             return x!=y?Integer.compare(x,y):BookSource.natural(a.name,b.name);
