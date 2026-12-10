@@ -9,6 +9,10 @@ import android.os.ParcelFileDescriptor;
 import android.provider.DocumentsContract;
 import android.provider.OpenableColumns;
 import android.text.Html;
+import com.tom_roush.pdfbox.android.PDFBoxResourceLoader;
+import com.tom_roush.pdfbox.pdmodel.PDDocument;
+import com.tom_roush.pdfbox.io.MemoryUsageSetting;
+import com.tom_roush.pdfbox.text.PDFTextStripper;
 import java.io.*;
 import java.util.*;
 import java.util.zip.*;
@@ -40,6 +44,29 @@ final class BookSource implements Closeable {
     final ArrayList<AutoCloseable> handles = new ArrayList<>();
     final ArrayList<File> temp = new ArrayList<>();
     final Context ctx;
+    private File pdfFile;
+    private PDDocument textDocument;
+    private boolean textUnavailable;
+    Object loadPage(int index, boolean preferText) throws Exception {
+        if(preferText && pdfFile!=null && !textUnavailable){
+            try {
+                if(textDocument==null){
+                    PDFBoxResourceLoader.init(ctx.getApplicationContext());
+                    textDocument=PDDocument.load(pdfFile,MemoryUsageSetting.setupTempFileOnly().setTempDir(ctx.getCacheDir()));
+                    handles.add(textDocument);
+                    if(!textDocument.getCurrentAccessPermission().canExtractContent())textUnavailable=true;
+                }
+                if(!textUnavailable && index<textDocument.getNumberOfPages()){
+                    PDFTextStripper stripper=new PDFTextStripper();
+                    stripper.setSortByPosition(true);
+                    stripper.setStartPage(index+1);stripper.setEndPage(index+1);
+                    String content=stripper.getText(textDocument).trim();
+                    if(!content.isEmpty())return content;
+                }
+            }catch(Exception e){textUnavailable=true;android.util.Log.w("ReadALL", "PDF text unavailable; rendering original page",e);}
+        }
+        return pages.get(index).load();
+    }
     BookSource(Context c) {ctx=c;}
     static String extension(String s) {int i=s.lastIndexOf('.');return i<0?"":s.substring(i+1).toLowerCase(Locale.ROOT);}
     static boolean image(String s) {return Arrays.asList("jpg","jpeg","png","webp","bmp","gif").contains(extension(s));}
@@ -140,7 +167,8 @@ final class BookSource implements Closeable {
         String ext=extension(n);
         if(image(n)){pages.add(()->{try(InputStream in=input(u)){return bitmap(in);}});return;}
         if(ext.equals("pdf")){
-            ParcelFileDescriptor fd=ParcelFileDescriptor.open(copy(u),ParcelFileDescriptor.MODE_READ_ONLY);
+            pdfFile=copy(u);
+            ParcelFileDescriptor fd=ParcelFileDescriptor.open(pdfFile,ParcelFileDescriptor.MODE_READ_ONLY);
             final PdfRenderer pdf;try{pdf=new PdfRenderer(fd);}catch(Exception e){fd.close();throw e;}
             handles.add(pdf);
             for(int i=0;i<pdf.getPageCount();i++){final int index=i;pages.add(()->{
