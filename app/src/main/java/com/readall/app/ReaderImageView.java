@@ -25,6 +25,7 @@ final class ReaderImageView extends View {
         image=bitmap;this.rtl=rtl;this.actions=actions;restore=Math.max(0,scroll);
         setContentDescription("Страница. Сведение и разведение пальцев — масштаб, тап по центру — панели");
         setFocusable(true);
+        if(bitmap.getWidth()>4096||bitmap.getHeight()>4096)setLayerType(View.LAYER_TYPE_SOFTWARE,null);
         pinch=new ScaleGestureDetector(context,new ScaleGestureDetector.SimpleOnScaleGestureListener(){
             @Override public boolean onScale(ScaleGestureDetector d){
                 scaleTo(zoom*d.getScaleFactor(),d.getFocusX(),d.getFocusY());return true;
