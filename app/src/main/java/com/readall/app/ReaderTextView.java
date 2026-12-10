@@ -29,12 +29,12 @@ final class ReaderTextView extends View {
     private int anchor,legacyScroll,current;
     private float downX,downY;
     private boolean multi;
-    ReaderTextView(Context context,String content,int fontSize,int color,int offset,int scroll,boolean rtl,Actions actions){
+    ReaderTextView(Context context,String content,Typeface font,int fontSize,int color,int offset,int scroll,boolean rtl,Actions actions){
         super(context);
         this.content=content;this.rtl=rtl;this.actions=actions;anchor=offset;legacyScroll=scroll;
         margin=Math.round(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP,18,getResources().getDisplayMetrics()));
         vertical=Math.round(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP,12,getResources().getDisplayMetrics()));
-        paint.setTypeface(Typeface.SERIF);paint.setColor(color);
+        paint.setTypeface(font);paint.setColor(color);
         paint.setTextSize(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP,fontSize,getResources().getDisplayMetrics()));
         setFocusable(true);setClickable(true);
         gesture=new GestureDetector(context,new GestureDetector.SimpleOnGestureListener(){
