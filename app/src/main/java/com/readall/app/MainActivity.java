@@ -140,7 +140,7 @@ public class MainActivity extends Activity {
    });
    body.addView(im,new LinearLayout.LayoutParams(-1,-1));im.setAlpha(.65f);im.animate().alpha(1f).setDuration(150).start();
   }else{
-   textReader=new ReaderTextView(this,(String)p,readerFonts.typeface(readerFont),textSize,FG,offset,scroll,rtl,new ReaderTextView.Actions(){
+   textReader=new ReaderTextView(this,(BookText)p,readerFonts.typeface(readerFont),textSize,FG,offset,scroll,rtl,new ReaderTextView.Actions(){
     public void toggle(){toggleReaderChrome();}
     public void turn(int direction){move(direction);}
     public void position(int character,int subPage,int subCount){
