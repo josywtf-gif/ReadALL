@@ -11,7 +11,6 @@ import android.provider.OpenableColumns;
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader;
 import com.tom_roush.pdfbox.pdmodel.PDDocument;
 import com.tom_roush.pdfbox.io.MemoryUsageSetting;
-import com.tom_roush.pdfbox.text.PDFTextStripper;
 import java.io.*;
 import java.util.*;
 import java.util.zip.*;
@@ -55,12 +54,8 @@ final class BookSource implements Closeable {
                     if(!textDocument.getCurrentAccessPermission().canExtractContent())textUnavailable=true;
                 }
                 if(!textUnavailable && index<textDocument.getNumberOfPages()){
-                    PDFTextStripper stripper=new PDFTextStripper();
-                    stripper.setSortByPosition(true);
-                    stripper.setLineSeparator("\n");stripper.setParagraphEnd("\n\n");
-                    stripper.setStartPage(index+1);stripper.setEndPage(index+1);
-                    String content=stripper.getText(textDocument).trim();
-                    if(!content.isEmpty()){List<BookText.Block> blocks=BookText.plain(content,true);if(!blocks.isEmpty())return new BookText(blocks);}
+                    List<BookText.Block> blocks=new PdfBookStripper().readPage(textDocument,index+1);
+                    if(!blocks.isEmpty())return new BookText(blocks);
                 }
             }catch(Exception e){textUnavailable=true;android.util.Log.w("ReadALL", "PDF text unavailable; rendering original page",e);}
         }
@@ -193,7 +188,7 @@ final class BookSource implements Closeable {
         ArrayList<BookText.Block> section=new ArrayList<>();String title=null;
         for(BookText.Block block:blocks){
             if(block.kind==BookText.Kind.HEADING){
-                if(!section.isEmpty()){int start=pages.size();addTextPages(section);if(title!=null&&pages.size()>start)chapters.add(new Chapter(title,start,pages.size()));section.clear();}
+                if(!section.isEmpty()){int start=pages.size();addTextPages(section);if(pages.size()>start)chapters.add(new Chapter(title==null?"Начало":title,start,pages.size()));section.clear();}
                 title=block.text;
             }
             section.add(block);
