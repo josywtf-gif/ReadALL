@@ -1,0 +1,20 @@
+// Public testing key, not suitable for trusted production releases.
+def keyFile = rootProject.file("signing/public-debug.jks.base64")
+def decoded = new File(rootProject.layout.buildDirectory.get().asFile, "signing/readall-public-debug.jks")
+decoded.parentFile.mkdirs()
+decoded.bytes = java.util.Base64.getMimeDecoder().decode(keyFile.getText("UTF-8"))
+android {
+    signingConfigs {
+        readallPublicDebug {
+            storeFile decoded
+            storeType 'JKS'
+            storePassword 'android'
+            keyAlias 'androiddebugkey'
+            keyPassword 'android'
+        }
+    }
+    buildTypes {
+        debug { signingConfig signingConfigs.readallPublicDebug }
+        release { signingConfig signingConfigs.readallPublicDebug }
+    }
+}

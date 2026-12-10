@@ -1,7 +1,5 @@
 # ReadALL
 
-Локальная читалка для Android: книги, комиксы и манга в одной библиотеке.
+Локальная читалка Android для книг, комиксов и манги.
 
-[Скачать ReadALL](https://github.com/josywtf-gif/ReadALL/releases/latest)
-
-Сборки подписываются постоянным ключом. Настройка: [SIGNING.md](SIGNING.md).
+Постоянная публичная debug-подпись без GitHub Secrets: [SIGNING.md](SIGNING.md). Приложение находится в разработке.
