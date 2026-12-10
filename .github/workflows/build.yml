@@ -26,6 +26,11 @@ jobs:
         with:
           packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
           log-accepted-android-sdk-licenses: false
+      - name: Prepare offline Cyrillic fonts
+        run: |
+          python3 -m venv "$RUNNER_TEMP/readall-fonts"
+          "$RUNNER_TEMP/readall-fonts/bin/pip" install --disable-pip-version-check fonttools==4.59.0
+          "$RUNNER_TEMP/readall-fonts/bin/python" tools/prepare_reader_fonts.py
       - name: Verify and build
         run: gradle :app:testDebugUnitTest :app:lintDebug :app:assembleRelease
       - name: Verify signing
