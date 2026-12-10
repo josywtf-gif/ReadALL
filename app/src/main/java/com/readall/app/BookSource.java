@@ -1,0 +1,170 @@
+package com.readall.app;
+
+import android.content.Context;
+import android.database.Cursor;
+import android.graphics.*;
+import android.graphics.pdf.PdfRenderer;
+import android.net.Uri;
+import android.os.ParcelFileDescriptor;
+import android.provider.DocumentsContract;
+import android.provider.OpenableColumns;
+import android.text.Html;
+import java.io.*;
+import java.util.*;
+import java.util.zip.*;
+import javax.xml.parsers.DocumentBuilderFactory;
+import org.w3c.dom.*;
+
+final class BookSource implements Closeable {
+    interface Page { Object load() throws Exception; }
+    final ArrayList<Page> pages = new ArrayList<>();
+    final ArrayList<Closeable> handles = new ArrayList<>();
+    final ArrayList<File> temp = new ArrayList<>();
+    final Context ctx;
+    BookSource(Context c) {ctx=c;}
+    static String extension(String s) {int i=s.lastIndexOf('.');return i<0?"":s.substring(i+1).toLowerCase(Locale.ROOT);}
+    static boolean image(String s) {return Arrays.asList("jpg","jpeg","png","webp","bmp","gif").contains(extension(s));}
+    static boolean archive(String s) {return Arrays.asList("cbz","zip").contains(extension(s));}
+    static boolean supported(String s) {return image(s)||archive(s)||Arrays.asList("pdf","txt","epub","fb2").contains(extension(s));}
+    static String name(Context c,Uri u) {
+        try(Cursor q=c.getContentResolver().query(u,new String[]{OpenableColumns.DISPLAY_NAME},null,null,null)) {
+            if(q!=null&&q.moveToFirst()&&q.getString(0)!=null)return q.getString(0);
+        }catch(Exception ignored){}
+        return u.getLastPathSegment()==null?"Книга":u.getLastPathSegment();
+    }
+    static int natural(String a,String b) {
+        int i=0,j=0;
+        while(i<a.length()&&j<b.length()){
+            char x=Character.toLowerCase(a.charAt(i)),y=Character.toLowerCase(b.charAt(j));
+            if(x>='0'&&x<='9'&&y>='0'&&y<='9'){
+                int ie=i,je=j;
+                while(ie<a.length()&&a.charAt(ie)>='0'&&a.charAt(ie)<='9')ie++;
+                while(je<b.length()&&b.charAt(je)>='0'&&b.charAt(je)<='9')je++;
+                int iz=i,jz=j;while(iz<ie-1&&a.charAt(iz)=='0')iz++;while(jz<je-1&&b.charAt(jz)=='0')jz++;
+                if(ie-iz!=je-jz)return Integer.compare(ie-iz,je-jz);
+                int cmp=a.substring(iz,ie).compareTo(b.substring(jz,je));if(cmp!=0)return cmp;
+                i=ie;j=je;
+            }else{if(x!=y)return Character.compare(x,y);i++;j++;}
+        }
+        int cmp=Integer.compare(a.length()-i,b.length()-j);return cmp!=0?cmp:a.compareTo(b);
+    }
+    static BookSource open(Context c,Uri u,String filename,boolean folder) throws Exception {
+        BookSource s=new BookSource(c);
+        try {
+            if(folder)s.folder(u,DocumentsContract.getTreeDocumentId(u),0);
+            else s.add(u,filename);
+            if(s.pages.isEmpty())throw new IOException("Нет поддерживаемых страниц");
+            return s;
+        }catch(Exception e){s.close();throw e;}
+    }
+    InputStream input(Uri u) throws IOException {
+        InputStream in=ctx.getContentResolver().openInputStream(u);if(in==null)throw new IOException("Файл недоступен");return in;
+    }
+    File copy(Uri u) throws IOException {
+        File f=File.createTempFile("readall-",".tmp",ctx.getCacheDir());temp.add(f);
+        try(InputStream in=input(u);OutputStream out=new FileOutputStream(f)){byte[] b=new byte[65536];int n;while((n=in.read(b))!=-1)out.write(b,0,n);}
+        return f;
+    }
+    static class Child {String id,name,mime;Child(String i,String n,String m){id=i;name=n;mime=m;}}
+    void folder(Uri tree,String id,int depth) throws Exception {
+        if(depth>32)throw new IOException("Слишком много вложенных папок");
+        Uri children=DocumentsContract.buildChildDocumentsUriUsingTree(tree,id);
+        ArrayList<Child> list=new ArrayList<>();
+        try(Cursor q=ctx.getContentResolver().query(children,new String[]{"document_id","_display_name","mime_type"},null,null,null)){
+            if(q==null)throw new IOException("Папка недоступна");
+            while(q.moveToNext())list.add(new Child(q.getString(0),q.getString(1),q.getString(2)));
+        }
+        list.sort((a,b)->natural(a.name,b.name));
+        for(Child ch:list){
+            if(ch.name==null||ch.name.startsWith("."))continue;
+            if(DocumentsContract.Document.MIME_TYPE_DIR.equals(ch.mime))folder(tree,ch.id,depth+1);
+            else if(image(ch.name)||archive(ch.name))add(DocumentsContract.buildDocumentUriUsingTree(tree,ch.id),ch.name);
+        }
+    }
+    static Bitmap bitmap(InputStream in) throws IOException {
+        Bitmap b=BitmapFactory.decodeStream(in);if(b==null)throw new IOException("Не удалось открыть изображение");return b;
+    }
+    static byte[] read(InputStream in,int max) throws IOException {
+        try(InputStream src=in;ByteArrayOutputStream out=new ByteArrayOutputStream()){
+            byte[] buf=new byte[16384];int n;while((n=src.read(buf))!=-1){if(out.size()+n>max)throw new IOException("Слишком большой текст");out.write(buf,0,n);}return out.toByteArray();
+        }
+    }
+    static String decode(byte[] b) {
+        if(b.length>=2&&(b[0]&255)==255&&(b[1]&255)==254)return new String(b,java.nio.charset.StandardCharsets.UTF_16LE).replace("\uFEFF","");
+        if(b.length>=2&&(b[0]&255)==254&&(b[1]&255)==255)return new String(b,java.nio.charset.StandardCharsets.UTF_16BE).replace("\uFEFF","");
+        String s=new String(b,java.nio.charset.StandardCharsets.UTF_8);
+        if(s.indexOf('\uFFFD')>=0)s=new String(b,java.nio.charset.Charset.forName("windows-1251"));
+        return s.replace("\uFEFF","");
+    }
+    void text(String content){
+        String s=content.trim();
+        for(int p=0;p<s.length();){
+            int end=Math.min(p+6000,s.length());
+            if(end<s.length()){
+                int split=s.lastIndexOf('\n',end);if(split>p+3000)end=split+1;
+                else {split=s.lastIndexOf(' ',end);if(split>p+3000)end=split+1;}
+                if(end<s.length()&&Character.isHighSurrogate(s.charAt(end-1)))end--;
+            }
+            final String part=s.substring(p,end);pages.add(()->part);p=end;
+        }
+    }
+    void add(Uri u,String n) throws Exception {
+        String ext=extension(n);
+        if(image(n)){pages.add(()->{try(InputStream in=input(u)){return bitmap(in);}});return;}
+        if(ext.equals("pdf")){
+            ParcelFileDescriptor fd=ParcelFileDescriptor.open(copy(u),ParcelFileDescriptor.MODE_READ_ONLY);
+            final PdfRenderer pdf;try{pdf=new PdfRenderer(fd);}catch(Exception e){fd.close();throw e;}
+            handles.add(pdf);
+            for(int i=0;i<pdf.getPageCount();i++){final int index=i;pages.add(()->{
+                try(PdfRenderer.Page pg=pdf.openPage(index)){
+                    float scale=Math.min(3f,1800f/Math.max(pg.getWidth(),pg.getHeight()));
+                    Bitmap b=Bitmap.createBitmap(Math.max(1,(int)(pg.getWidth()*scale)),Math.max(1,(int)(pg.getHeight()*scale)),Bitmap.Config.ARGB_8888);
+                    b.eraseColor(Color.WHITE);pg.render(b,null,null,PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);return b;
+                }
+            });}return;
+        }
+        if(ext.equals("txt")){text(decode(read(input(u),32*1024*1024)));return;}
+        if(ext.equals("fb2")){
+            Document d=xml(read(input(u),32*1024*1024));NodeList bodies=d.getElementsByTagNameNS("*","body");
+            for(int i=0;i<bodies.getLength();i++){NodeList ps=((Element)bodies.item(i)).getElementsByTagNameNS("*","p");StringBuilder b=new StringBuilder();for(int j=0;j<ps.getLength();j++)b.append(ps.item(j).getTextContent()).append("\n\n");text(b.toString());}return;
+        }
+        if(archive(n)||ext.equals("epub")){
+            ZipFile zip=new ZipFile(copy(u));handles.add(zip);
+            if(ext.equals("epub")){epub(zip);return;}
+            ArrayList<ZipEntry> entries=new ArrayList<>();Enumeration<? extends ZipEntry> en=zip.entries();
+            while(en.hasMoreElements()){ZipEntry e=en.nextElement();if(!e.isDirectory()&&!e.getName().startsWith("__MACOSX/")&&image(e.getName()))entries.add(e);}
+            entries.sort((a,b)->natural(a.getName(),b.getName()));
+            for(ZipEntry e:entries)pages.add(()->{try(InputStream in=zip.getInputStream(e)){return bitmap(in);}});
+            return;
+        }
+        throw new IOException("Формат не поддерживается");
+    }
+    static Document xml(byte[] bytes) throws Exception {
+        DocumentBuilderFactory f=DocumentBuilderFactory.newInstance();f.setNamespaceAware(true);
+        f.setFeature("http://xml.org/sax/features/external-general-entities",false);
+        f.setFeature("http://xml.org/sax/features/external-parameter-entities",false);
+        f.setFeature("http://apache.org/xml/features/disallow-doctype-decl",true);
+        return f.newDocumentBuilder().parse(new ByteArrayInputStream(bytes));
+    }
+    static byte[] entry(ZipFile z,String n) throws IOException {
+        ZipEntry e=z.getEntry(n);if(e==null)throw new IOException("Повреждён EPUB: "+n);return read(z.getInputStream(e),8*1024*1024);
+    }
+    void epub(ZipFile z) throws Exception {
+        Document container=xml(entry(z,"META-INF/container.xml"));
+        NodeList roots=container.getElementsByTagNameNS("*","rootfile");
+        if(roots.getLength()==0)throw new IOException("Нет оглавления EPUB");
+        String opf=((Element)roots.item(0)).getAttribute("full-path");
+        Document doc=xml(entry(z,opf));
+        HashMap<String,String> items=new HashMap<>();
+        NodeList manifest=doc.getElementsByTagNameNS("*","item");
+        for(int i=0;i<manifest.getLength();i++){Element el=(Element)manifest.item(i);items.put(el.getAttribute("id"),el.getAttribute("href"));}
+        NodeList spine=doc.getElementsByTagNameNS("*","itemref");
+        for(int i=0;i<spine.getLength();i++){
+            String href=items.get(((Element)spine.item(i)).getAttribute("idref"));if(href==null)continue;
+            String path=new java.net.URI(null,null,"/"+opf,null).resolve(href).normalize().getPath().substring(1);
+            String html=decode(entry(z,path));
+            text(Html.fromHtml(html,Html.FROM_HTML_MODE_LEGACY).toString());
+        }
+    }
+    @Override public void close(){for(Closeable c:handles)try{c.close();}catch(Exception ignored){}for(File f:temp)f.delete();}
+}

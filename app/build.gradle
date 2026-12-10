@@ -1,0 +1,20 @@
+plugins { id 'com.android.application' }
+def code = (System.getenv('READALL_VERSION_CODE') ?: '1').toInteger()
+android {
+ namespace 'com.readall.app'
+ compileSdk 35
+ defaultConfig {
+  applicationId 'com.readall.app'
+  minSdk 29
+  targetSdk 34
+  versionCode code
+  versionName "1.0.${code}"
+ }
+ buildTypes { release { minifyEnabled false } }
+ compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}
+apply from: rootProject.file('signing.gradle')
+dependencies {
+ implementation 'androidx.core:core:1.13.1'
+ testImplementation 'junit:junit:4.13.2'
+}
