@@ -6,3 +6,6 @@ local.properties
 *.keystore
 *KEYSTORE_BASE64*
 credentials.txt
+
+# Reproducible font assets prepared before building
+app/src/main/assets/reader_fonts/
