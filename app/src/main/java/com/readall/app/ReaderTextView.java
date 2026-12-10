@@ -56,7 +56,7 @@ final class ReaderTextView extends View {
         layout=StaticLayout.Builder.obtain(content,0,content.length(),paint,w-2*margin)
                 .setAlignment(Layout.Alignment.ALIGN_NORMAL).setIncludePad(true)
                 .setLineSpacing(vertical/4f,1.08f)
-                .setBreakStrategy(Layout.BREAK_STRATEGY_HIGH_QUALITY)
+                .setBreakStrategy(android.graphics.text.LineBreaker.BREAK_STRATEGY_HIGH_QUALITY)
                 .setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_NORMAL).build();
         starts.clear();
         int count=layout.getLineCount(),available=h-2*vertical;
@@ -91,7 +91,7 @@ final class ReaderTextView extends View {
         if(layout==null||starts.isEmpty())return false;
         int next=current+direction;
         if(next<0||next>=starts.size())return false;
-        current=next;report();invalidate();return true;
+        current=next;report();invalidate();animate().cancel();setAlpha(.72f);setTranslationX((rtl?-direction:direction)*margin*.4f);animate().alpha(1f).translationX(0f).setDuration(150).start();return true;
     }
     @Override protected void onDraw(Canvas canvas){
         super.onDraw(canvas);
