@@ -267,7 +267,9 @@ final class BookSource implements Closeable {
         List<org.jsoup.nodes.Element> spine=elements(doc,"itemref");
         for(int i=0;i<spine.size();i++){
             String href=items.get(spine.get(i).attr("idref"));if(href==null)continue;
-            String path=new java.net.URI(null,null,"/"+opf,null).resolve(href).normalize().getPath().substring(1);
+            java.net.URI resolved=new java.net.URI(null,null,"/"+opf,null).resolve(href.replace(" ","%20")).normalize();
+            String target=resolved.getPath();if(resolved.isAbsolute()||target==null||!target.startsWith("/"))continue;
+            String path=target.substring(1);
             List<BookText.Block> blocks=BookMarkup.epub(entry(z,path));
             int start=pages.size();int before=chapters.size();structured(blocks,true);
             if(chapters.size()==before&&pages.size()>start){String title="Раздел "+(i+1);chapters.add(new Chapter(title,start,pages.size()));}
