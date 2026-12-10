@@ -27,6 +27,7 @@ public class MainActivity extends Activity {
  android.content.SharedPreferences prefs; LinearLayout root,grid,body; TextView pageLabel;
  String shelf="",query=""; Book active; BookSource source; int epoch,page,total,textSize=19;
  boolean rtl,light,checking,inSettings,reading,immersive,pdfText=true,textPage; File pending;
+ TextView updateButton; ProgressBar updateProgress; String updateUrl,updateStatus; int updateVersion,downloadPercent; boolean downloading;
  LinearLayout readerTop,readerBottom; int renderId; ReaderTextView textReader; boolean previousTextEnd;
  static class Book {
   String id,uri,title,file,shelf; boolean folder; int page,total,scroll,textOffset; long last;
@@ -45,10 +46,10 @@ public class MainActivity extends Activity {
  TextView btn(String s,Runnable r){TextView t=text(s,15,GREEN);t.setGravity(Gravity.CENTER);t.setPadding(dp(13),dp(10),dp(13),dp(10));t.setMinHeight(dp(48));t.setBackground(bg(PANEL));t.setOnClickListener(v->r.run());return t;}
  void gap(LinearLayout l,int n){View v=new View(this);l.addView(v,l.getOrientation()==LinearLayout.VERTICAL?new LinearLayout.LayoutParams(1,dp(n)):new LinearLayout.LayoutParams(dp(n),1));}
  void weight(LinearLayout l,View v){l.addView(v,new LinearLayout.LayoutParams(0,-2,1));}
- void screen(){reading=false;immersive=false;textPage=false;textReader=null;previousTextEnd=false;readerTop=null;readerBottom=null;applyReaderBars();root=col();root.setBackgroundColor(BG);root.setPadding(dp(16),dp(12),dp(16),dp(12));setContentView(root);palette();root.setFocusableInTouchMode(true);root.requestFocus();}
+ void screen(){updateButton=null;updateProgress=null;reading=false;immersive=false;textPage=false;textReader=null;previousTextEnd=false;readerTop=null;readerBottom=null;applyReaderBars();root=col();root.setBackgroundColor(BG);root.setPadding(dp(16),dp(12),dp(16),dp(12));setContentView(root);palette();root.setFocusableInTouchMode(true);root.requestFocus();root.setAlpha(0f);root.setTranslationY(dp(8));root.animate().alpha(1f).translationY(0f).setDuration(180).start();}
  void toast(String s){Toast.makeText(this,s,Toast.LENGTH_SHORT).show();}
  void closeReader(){save();active=null;inChapters=false;chapters.clear();epoch++;io.execute(()->{if(source!=null){source.close();source=null;}});}
- void library(){closeReader();inSettings=false;screen();LinearLayout bar=row();LinearLayout heading=col();TextView title=text("ReadALL",32,FG);title.setTypeface(Typeface.SERIF,Typeface.BOLD);heading.addView(title);heading.addView(text("Библиотека",14,MUTED));weight(bar,heading);bar.addView(btn("Настройки",this::settings));root.addView(bar);gap(root,16);
+ void library(){closeReader();inSettings=false;screen();LinearLayout bar=row();LinearLayout heading=col();TextView title=text("ReadALL",32,FG);title.setTypeface(Typeface.SERIF,Typeface.BOLD);heading.addView(title);heading.addView(text("Библиотека",14,MUTED));weight(bar,heading);ImageButton gear=new ImageButton(this);gear.setImageResource(R.drawable.ic_settings);gear.setColorFilter(FG);gear.setBackground(bg(PANEL));gear.setPadding(dp(13),dp(13),dp(13),dp(13));gear.setContentDescription("Настройки");gear.setOnClickListener(v->settings());bar.addView(gear,new LinearLayout.LayoutParams(dp(48),dp(48)));root.addView(bar);gap(root,16);
   EditText search=new EditText(this);search.setSingleLine(true);search.setTextSize(15);search.setHint("Поиск по библиотеке");search.setHintTextColor(MUTED);search.setTextColor(FG);search.setPadding(dp(14),0,dp(14),0);search.setBackground(bg(PANEL));search.setText(query);root.addView(search,new LinearLayout.LayoutParams(-1,dp(48)));
   gap(root,12);HorizontalScrollView hs=new HorizontalScrollView(this);hs.setHorizontalScrollBarEnabled(false);LinearLayout tabs=row();hs.addView(tabs);ArrayList<String> names=new ArrayList<>();names.add("");names.addAll(shelves);for(String sh:names){TextView tab=btn(sh.isEmpty()?"Все":sh,()->{shelf=sh;library();});if(sh.equals(shelf)){tab.setBackground(bg(GREEN));tab.setTextColor(BG);}if(!sh.isEmpty())tab.setOnLongClickListener(v->{editShelf(sh);return true;});tabs.addView(tab);gap(tabs,7);}tabs.addView(btn("+ Полка",()->editShelf(null)));root.addView(hs);gap(root,12);
   ScrollView sc=new ScrollView(this);grid=col();sc.addView(grid);sc.setPadding(0,0,0,dp(88));sc.setClipToPadding(false);FrameLayout libraryContent=new FrameLayout(this);libraryContent.addView(sc,new FrameLayout.LayoutParams(-1,-1));TextView fab=text("+",32,BG);fab.setGravity(Gravity.CENTER);fab.setContentDescription("Добавить книгу или мангу");GradientDrawable circle=new GradientDrawable();circle.setShape(GradientDrawable.OVAL);circle.setColor(FG);fab.setBackground(circle);fab.setElevation(dp(6));fab.setOnClickListener(v->dialog().setTitle("Добавить в библиотеку").setItems(new String[]{"Книга или файл","Папка манги"},(d,i)->pick(i==1)).show());FrameLayout.LayoutParams fp=new FrameLayout.LayoutParams(dp(60),dp(60),Gravity.BOTTOM|Gravity.END);fp.setMargins(dp(12),dp(12),dp(6),dp(12));libraryContent.addView(fab,fp);root.addView(libraryContent,new LinearLayout.LayoutParams(-1,0,1));draw();search.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int a,int c,int f){}public void onTextChanged(CharSequence s,int a,int b,int c){query=s.toString();draw();}public void afterTextChanged(Editable e){}});
@@ -118,7 +119,7 @@ public class MainActivity extends Activity {
     public void turn(int direction){move(direction);}
     public void position(int offset){if(active==b&&page==index&&!inChapters)b.scroll=offset;}
    });
-   body.addView(im,new LinearLayout.LayoutParams(-1,-1));
+   body.addView(im,new LinearLayout.LayoutParams(-1,-1));im.setAlpha(.65f);im.animate().alpha(1f).setDuration(150).start();
   }else{
    textReader=new ReaderTextView(this,(String)p,textSize,FG,offset,scroll,rtl,new ReaderTextView.Actions(){
     public void toggle(){toggleReaderChrome();}
@@ -127,15 +128,79 @@ public class MainActivity extends Activity {
      if(active==b&&page==index&&!inChapters){b.textOffset=character;b.scroll=0;pageLabel.setText((index+1)+" / "+total+" · "+subPage+"/"+subCount);save();}
     }
    });
-   body.addView(textReader,new LinearLayout.LayoutParams(-1,-1));
+   body.addView(textReader,new LinearLayout.LayoutParams(-1,-1));textReader.setAlpha(.75f);textReader.animate().alpha(1f).setDuration(150).start();
   }
  }
- void switchTheme(boolean value){if(dark==value)return;dark=value;save();recreate();}
+ void switchTheme(boolean value){if(dark==value)return;if(checking||downloading){toast("Дождитесь окончания обновления");return;}dark=value;save();recreate();}
  @Override protected void onSaveInstanceState(Bundle out){super.onSaveInstanceState(out);out.putBoolean("settings",inSettings);}
- void settings(){closeReader();inSettings=true;screen();LinearLayout bar=row();bar.addView(btn("‹",this::library));gap(bar,12);weight(bar,text("Настройки",26,FG));root.addView(bar);gap(root,24);TextView brand=text("ReadALL",30,FG);brand.setTypeface(Typeface.SERIF,Typeface.BOLD);root.addView(brand);try{root.addView(text("Версия "+getPackageManager().getPackageInfo(getPackageName(),0).versionName,14,MUTED));}catch(Exception ignored){}gap(root,20);root.addView(text("Оформление",18,FG));gap(root,8);LinearLayout themes=row();TextView white=btn("Белая",()->{switchTheme(false);});TextView black=btn("Чёрная",()->{switchTheme(true);});TextView selected=dark?black:white;selected.setBackground(bg(FG));selected.setTextColor(BG);weight(themes,white);gap(themes,8);weight(themes,black);root.addView(themes);gap(root,24);root.addView(btn("Очистить кеш манги",()->dialog().setTitle("Очистить кеш?").setMessage("Скачанные копии и индекс глав будут удалены. Книги и прогресс останутся.").setPositiveButton("Очистить",(d,i)->io.execute(()->{new MangaCache(this).clear();runOnUiThread(()->toast("Кеш очищен"));})).setNegativeButton("Отмена",null).show()));gap(root,12);root.addView(btn("Проверить обновления",this::checkUpdate));gap(root,12);root.addView(btn("GitHub",()->startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("https://github.com/josywtf-gif/ReadALL")))));gap(root,15);root.addView(text("Устанавливай APK только из официального репозитория ReadALL.",14,MUTED));}
- void checkUpdate(){if(checking)return;checking=true;toast("Проверка обновлений…");net.execute(()->{try{HttpURLConnection c=(HttpURLConnection)new URL("https://api.github.com/repos/josywtf-gif/ReadALL/releases/latest").openConnection();c.setConnectTimeout(12000);c.setReadTimeout(15000);c.setRequestProperty("User-Agent","ReadALL");JSONObject j;try{if(c.getResponseCode()==404){runOnUiThread(()->toast("Пока нет опубликованных версий"));return;}j=new JSONObject(new String(BookSource.read(c.getInputStream(),2*1024*1024),java.nio.charset.StandardCharsets.UTF_8));}finally{c.disconnect();}JSONArray a=j.getJSONArray("assets");int best=(int)getPackageManager().getPackageInfo(getPackageName(),0).getLongVersionCode();String url=null;for(int i=0;i<a.length();i++){JSONObject asset=a.getJSONObject(i);String n=asset.getString("name"),u=asset.getString("browser_download_url");if(!n.matches("ReadALL-[0-9]+\\.apk")||!u.startsWith("https://github.com/josywtf-gif/ReadALL/releases/download/"))continue;int v=Integer.parseInt(n.substring(8,n.length()-4));if(v>best){best=v;url=u;}}final String link=url;final int version=best;runOnUiThread(()->{if(link==null)toast("Установлена последняя версия");else dialog().setTitle("ReadALL 1.0."+version).setMessage("Доступна новая версия").setPositiveButton("Установить",(d,i)->download(link,version)).setNegativeButton("Позже",null).show();});}catch(Exception e){runOnUiThread(()->toast("Не удалось проверить обновления"));}finally{runOnUiThread(()->checking=false);}});}
- void download(String link,int version){if(checking)return;checking=true;ProgressDialog d=new ProgressDialog(this,dark?android.R.style.Theme_Material_Dialog_Alert:android.R.style.Theme_Material_Light_Dialog_Alert);d.setMessage("Загрузка ReadALL…");d.setCancelable(false);d.show();net.execute(()->{File f=null;try{File dir=new File(getCacheDir(),"updates");if(!dir.exists()&&!dir.mkdirs())throw new IOException();f=new File(dir,"ReadALL-"+version+".apk");HttpURLConnection c=(HttpURLConnection)new URL(link).openConnection();c.setConnectTimeout(15000);c.setReadTimeout(30000);c.setRequestProperty("User-Agent","ReadALL");try(InputStream in=c.getInputStream();FileOutputStream out=new FileOutputStream(f)){byte[] buf=new byte[65536];int n;long sum=0;while((n=in.read(buf))!=-1){sum+=n;if(sum>150L*1024*1024)throw new IOException("Слишком большой APK");out.write(buf,0,n);}}finally{c.disconnect();}PackageInfo a=getPackageManager().getPackageArchiveInfo(f.getPath(),PackageManager.GET_SIGNING_CERTIFICATES),b=getPackageManager().getPackageInfo(getPackageName(),PackageManager.GET_SIGNING_CERTIFICATES);if(a==null||!getPackageName().equals(a.packageName)||a.getLongVersionCode()!=version||a.getLongVersionCode()<=b.getLongVersionCode()||a.signingInfo==null||b.signingInfo==null||!Arrays.equals(a.signingInfo.getApkContentsSigners(),b.signingInfo.getApkContentsSigners()))throw new IOException("Не совпадает подпись или версия");File ready=f;runOnUiThread(()->install(ready));}catch(Exception e){if(f!=null)f.delete();runOnUiThread(()->toast("Не удалось обновить: "+e.getMessage()));}finally{runOnUiThread(()->{d.dismiss();checking=false;});}});}
- void install(File f){pending=f;try{if(!getPackageManager().canRequestPackageInstalls()){startActivityForResult(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+getPackageName())),12);return;}Uri u=FileProvider.getUriForFile(this,getPackageName()+".files",f);Intent i=new Intent(Intent.ACTION_VIEW);i.setDataAndType(u,"application/vnd.android.package-archive");i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);startActivity(i);pending=null;}catch(Exception e){toast("Не удалось запустить установку");}}
+ void settings(){
+  closeReader();inSettings=true;screen();LinearLayout bar=row();bar.addView(btn("‹",this::library));gap(bar,12);weight(bar,text("Настройки",26,FG));root.addView(bar);gap(root,16);
+  ScrollView sc=new ScrollView(this);LinearLayout content=col();sc.addView(content);root.addView(sc,new LinearLayout.LayoutParams(-1,0,1));
+  TextView brand=text("ReadALL",30,FG);brand.setTypeface(Typeface.SERIF,Typeface.BOLD);content.addView(brand);
+  try{content.addView(text("Версия "+getPackageManager().getPackageInfo(getPackageName(),0).versionName,14,MUTED));}catch(Exception ignored){}
+  gap(content,20);content.addView(text("Оформление",18,FG));gap(content,8);LinearLayout themes=row();TextView white=btn("Белая",()->switchTheme(false)),black=btn("Чёрная",()->switchTheme(true));TextView selected=dark?black:white;selected.setBackground(bg(FG));selected.setTextColor(BG);weight(themes,white);gap(themes,8);weight(themes,black);content.addView(themes);gap(content,24);
+  content.addView(btn("Очистить кеш манги",()->dialog().setTitle("Очистить кеш?").setMessage("Скачанные копии и индекс глав будут удалены. Книги и прогресс останутся.").setPositiveButton("Очистить",(d,i)->io.execute(()->{new MangaCache(this).clear();runOnUiThread(()->toast("Кеш очищен"));})).setNegativeButton("Отмена",null).show()));gap(content,12);
+  content.addView(btn("GitHub",()->startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("https://github.com/josywtf-gif/ReadALL")))));gap(content,15);content.addView(text("Устанавливай APK только из официального репозитория ReadALL.",14,MUTED));
+  gap(root,12);updateButton=btn("Проверить обновление",this::updateAction);root.addView(updateButton);
+  updateProgress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);updateProgress.setMax(100);updateProgress.setProgressTintList(android.content.res.ColorStateList.valueOf(FG));updateProgress.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(LINE));root.addView(updateProgress,new LinearLayout.LayoutParams(-1,dp(5)));refreshUpdate();
+ }
+ void refreshUpdate(){
+  if(!inSettings||updateButton==null||updateProgress==null)return;
+  String label;
+  if(downloading)label=downloadPercent<0?"Скачивание…":"Скачивание… "+downloadPercent+"%";
+  else if(checking)label="Проверяем обновление…";
+  else if(pending!=null&&pending.isFile())label="Установить обновление";
+  else if(updateUrl!=null)label="Найдена версия 1.0."+updateVersion;
+  else label=updateStatus==null?"Проверить обновление":updateStatus;
+  updateButton.setText(label);updateButton.setEnabled(!checking&&!downloading);updateButton.setAlpha(checking||downloading?.75f:1f);
+  updateProgress.setVisibility(downloading?View.VISIBLE:View.GONE);
+  updateProgress.setIndeterminate(downloadPercent<0);if(downloadPercent>=0)updateProgress.setProgress(downloadPercent);
+ }
+ void updateAction(){
+  if(checking||downloading)return;
+  if(pending!=null&&pending.isFile()){install(pending);refreshUpdate();return;}
+  if(updateUrl!=null){download(updateUrl,updateVersion);return;}
+  checkUpdate();
+ }
+ void checkUpdate(){
+  if(checking||downloading)return;checking=true;updateStatus=null;refreshUpdate();
+  net.execute(()->{
+   String found=null,status=null;int best=0;
+   try{
+    HttpURLConnection c=(HttpURLConnection)new URL("https://api.github.com/repos/josywtf-gif/ReadALL/releases/latest").openConnection();
+    c.setConnectTimeout(12000);c.setReadTimeout(15000);c.setRequestProperty("User-Agent","ReadALL");
+    JSONObject j=null;try{int code=c.getResponseCode();if(code==404)status="Релизов пока нет";else if(code==200)j=new JSONObject(new String(BookSource.read(c.getInputStream(),2*1024*1024),java.nio.charset.StandardCharsets.UTF_8));else throw new IOException("HTTP "+code);}finally{c.disconnect();}
+    best=(int)getPackageManager().getPackageInfo(getPackageName(),0).getLongVersionCode();
+    if(j!=null){JSONArray assets=j.getJSONArray("assets");for(int i=0;i<assets.length();i++){
+     JSONObject asset=assets.getJSONObject(i);String n=asset.getString("name"),u=asset.getString("browser_download_url");
+     if(!n.matches("ReadALL-[0-9]+\\.apk")||!u.startsWith("https://github.com/josywtf-gif/ReadALL/releases/download/"))continue;
+     int v=Integer.parseInt(n.substring(8,n.length()-4));if(v>best){best=v;found=u;}
+    }if(found==null)status="Установлена последняя версия";}
+   }catch(Exception e){status="Ошибка проверки · повторить";}
+   final String url=found,result=status;final int version=best;
+   runOnUiThread(()->{if(isDestroyed())return;checking=false;updateUrl=url;updateVersion=version;updateStatus=result;refreshUpdate();});
+  });
+ }
+ void download(String link,int version){
+  if(checking||downloading)return;downloading=true;downloadPercent=-1;refreshUpdate();
+  net.execute(()->{File f=null;try{
+   File dir=new File(getCacheDir(),"updates");if(!dir.exists()&&!dir.mkdirs())throw new IOException();
+   f=new File(dir,"ReadALL-"+version+".apk");HttpURLConnection c=(HttpURLConnection)new URL(link).openConnection();c.setConnectTimeout(15000);c.setReadTimeout(30000);c.setRequestProperty("User-Agent","ReadALL");
+   try{
+    long size=c.getContentLengthLong(),sum=0;int last=-1;byte[] buf=new byte[65536];
+    try(InputStream in=c.getInputStream();FileOutputStream out=new FileOutputStream(f)){
+     int n;while((n=in.read(buf))!=-1){sum+=n;if(sum>150L*1024*1024)throw new IOException("Слишком большой APK");out.write(buf,0,n);
+      if(size>0){int pct=(int)Math.min(99,sum*100/size);if(pct!=last){last=pct;runOnUiThread(()->{downloadPercent=pct;refreshUpdate();});}}
+     }
+    }
+    if(size>0&&size!=sum)throw new IOException("Неполная загрузка");
+   }finally{c.disconnect();}
+   PackageInfo a=getPackageManager().getPackageArchiveInfo(f.getPath(),PackageManager.GET_SIGNING_CERTIFICATES),b=getPackageManager().getPackageInfo(getPackageName(),PackageManager.GET_SIGNING_CERTIFICATES);
+   if(a==null||!getPackageName().equals(a.packageName)||a.getLongVersionCode()!=version||a.getLongVersionCode()<=b.getLongVersionCode()||a.signingInfo==null||b.signingInfo==null||!Arrays.equals(a.signingInfo.getApkContentsSigners(),b.signingInfo.getApkContentsSigners()))throw new IOException("Не совпадает подпись или версия");
+   File ready=f;runOnUiThread(()->{if(isDestroyed())return;downloading=false;downloadPercent=100;pending=ready;refreshUpdate();install(ready);refreshUpdate();});
+  }catch(Exception e){if(f!=null)f.delete();runOnUiThread(()->{if(isDestroyed())return;downloading=false;downloadPercent=-1;toast("Не удалось обновить: "+e.getMessage());refreshUpdate();});}});
+ }
+ void install(File f){pending=f;try{if(!getPackageManager().canRequestPackageInstalls()){startActivityForResult(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+getPackageName())),12);return;}Uri u=FileProvider.getUriForFile(this,getPackageName()+".files",f);Intent i=new Intent(Intent.ACTION_VIEW);i.setDataAndType(u,"application/vnd.android.package-archive");i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);startActivity(i);}catch(Exception e){toast("Не удалось запустить установку");}}
  @Override public void onBackPressed(){if(reading&&immersive){toggleReaderChrome();return;}if(active!=null&&!inChapters&&!chapters.isEmpty())chapterScreen();else if(active!=null||inSettings)library();else super.onBackPressed();}
  @Override protected void onPause(){super.onPause();save();}
  @Override protected void onDestroy(){closeReader();io.shutdown();net.shutdown();super.onDestroy();}
