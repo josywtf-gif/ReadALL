@@ -60,6 +60,7 @@ final class BookSource implements Closeable {
                 if(!textUnavailable && index<textDocument.getNumberOfPages()){
                     PDFTextStripper stripper=new PDFTextStripper();
                     stripper.setSortByPosition(true);
+                    stripper.setLineSeparator(" ");stripper.setParagraphEnd("\n\n");
                     stripper.setStartPage(index+1);stripper.setEndPage(index+1);
                     String content=stripper.getText(textDocument).trim();
                     if(!content.isEmpty())return content;
@@ -130,8 +131,10 @@ final class BookSource implements Closeable {
             while(q.moveToNext()){
                 String name=q.getString(1);
                 if(name!=null&&!name.startsWith(".")){
-                    String stamp=q.getLong(3)+":"+q.getLong(4);
-                    if(q.getLong(3)==0)stamp+=":"+System.currentTimeMillis()/MangaCache.INDEX_TTL;
+                    int modColumn=q.getColumnIndex("last_modified"),sizeColumn=q.getColumnIndex("_size");
+                    long modified=modColumn<0?0:q.getLong(modColumn),size=sizeColumn<0?0:q.getLong(sizeColumn);
+                    String stamp=modified+":"+size;
+                    if(modified==0)stamp+=":"+System.currentTimeMillis()/MangaCache.INDEX_TTL;
                     list.add(new Child(q.getString(0),name,q.getString(2),stamp));
                 }
             }
