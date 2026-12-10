@@ -18,6 +18,7 @@ import java.util.*;
 import java.util.zip.*;
 import javax.xml.parsers.DocumentBuilderFactory;
 import org.w3c.dom.*;
+import org.json.*;
 
 final class BookSource implements Closeable {
     interface Page { Object load() throws Exception; }
@@ -67,7 +68,8 @@ final class BookSource implements Closeable {
         }
         return pages.get(index).load();
     }
-    BookSource(Context c) {ctx=c;}
+    final MangaCache cache;
+    BookSource(Context c) {ctx=c;cache=new MangaCache(c);}
     static String extension(String s) {int i=s.lastIndexOf('.');return i<0?"":s.substring(i+1).toLowerCase(Locale.ROOT);}
     static boolean image(String s) {return Arrays.asList("jpg","jpeg","png","webp","bmp","gif").contains(extension(s));}
     static boolean archive(String s) {return Arrays.asList("cbz","zip").contains(extension(s));}
@@ -111,16 +113,47 @@ final class BookSource implements Closeable {
         try(InputStream in=input(u);OutputStream out=new FileOutputStream(f)){byte[] b=new byte[65536];int n;while((n=in.read(b))!=-1)out.write(b,0,n);}
         return f;
     }
-    static class Child {String id,name,mime;Child(String i,String n,String m){id=i;name=n;mime=m;}}
-    void folder(Uri tree,String id,int depth,String path) throws Exception {
-        if(depth>32)throw new IOException("Слишком много вложенных папок");
+    static class Child {String id,name,mime,stamp;Child(String i,String n,String m,String s){id=i;name=n;mime=m;stamp=s;}}
+    ArrayList<Child> children(Uri tree,String id) throws Exception {
+        String key=tree.toString()+"#"+id;
+        byte[] stored=cache.index(key);
+        if(stored!=null)try{
+            JSONArray json=new JSONArray(new String(stored,java.nio.charset.StandardCharsets.UTF_8));
+            ArrayList<Child> list=new ArrayList<>();
+            for(int i=0;i<json.length();i++){JSONArray a=json.getJSONArray(i);list.add(new Child(a.getString(0),a.getString(1),a.getString(2),a.getString(3)));}
+            return list;
+        }catch(Exception ignored){}
         Uri children=DocumentsContract.buildChildDocumentsUriUsingTree(tree,id);
         ArrayList<Child> list=new ArrayList<>();
-        try(Cursor q=ctx.getContentResolver().query(children,new String[]{"document_id","_display_name","mime_type"},null,null,null)){
+        try(Cursor q=ctx.getContentResolver().query(children,new String[]{"document_id","_display_name","mime_type","last_modified","_size"},null,null,null)){
             if(q==null)throw new IOException("Папка недоступна");
-            while(q.moveToNext()){String name=q.getString(1);if(name!=null&&!name.startsWith("."))list.add(new Child(q.getString(0),name,q.getString(2)));}
+            while(q.moveToNext()){
+                String name=q.getString(1);
+                if(name!=null&&!name.startsWith(".")){
+                    String stamp=q.getLong(3)+":"+q.getLong(4);
+                    if(q.getLong(3)==0)stamp+=":"+System.currentTimeMillis()/MangaCache.INDEX_TTL;
+                    list.add(new Child(q.getString(0),name,q.getString(2),stamp));
+                }
+            }
         }
         list.sort((a,b)->natural(a.name,b.name));
+        JSONArray json=new JSONArray();
+        for(Child ch:list)json.put(new JSONArray().put(ch.id).put(ch.name).put(ch.mime==null?"":ch.mime).put(ch.stamp));
+        cache.putIndex(key,json.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        return list;
+    }
+    String stamp(Uri u){
+        try(Cursor q=ctx.getContentResolver().query(u,new String[]{"last_modified","_size"},null,null,null)){
+            if(q!=null&&q.moveToFirst()&&q.getLong(0)>0)return q.getLong(0)+":"+q.getLong(1);
+        }catch(Exception ignored){}
+        return Long.toString(System.currentTimeMillis()/MangaCache.INDEX_TTL);
+    }
+    File cached(Uri u,String stamp) throws IOException {
+        return cache.obtain(u.toString()+"#"+stamp,()->input(u),temp);
+    }
+    void folder(Uri tree,String id,int depth,String path) throws Exception {
+        if(depth>32)throw new IOException("Слишком много вложенных папок");
+        ArrayList<Child> list=children(tree,id);
         int run=-1;
         for(Child ch:list){
             boolean dir=DocumentsContract.Document.MIME_TYPE_DIR.equals(ch.mime);
@@ -128,10 +161,10 @@ final class BookSource implements Closeable {
             if(dir||archive(ch.name)){
                 if(run>=0){chapter(path,run);run=-1;}
                 if(dir)folder(tree,ch.id,depth+1,sub);
-                else {int start=pages.size();add(DocumentsContract.buildDocumentUriUsingTree(tree,ch.id),ch.name);chapter(sub,start);}
+                else {int start=pages.size();add(DocumentsContract.buildDocumentUriUsingTree(tree,ch.id),ch.name,ch.stamp);chapter(sub,start);}
             }else if(image(ch.name)){
                 if(run<0)run=pages.size();
-                add(DocumentsContract.buildDocumentUriUsingTree(tree,ch.id),ch.name);
+                add(DocumentsContract.buildDocumentUriUsingTree(tree,ch.id),ch.name,ch.stamp);
             }
         }
         if(run>=0)chapter(path,run);
@@ -163,9 +196,17 @@ final class BookSource implements Closeable {
             final String part=s.substring(p,end);pages.add(()->part);p=end;
         }
     }
-    void add(Uri u,String n) throws Exception {
+    void add(Uri u,String n) throws Exception {add(u,n,null);}
+    void add(Uri u,String n,String version) throws Exception {
         String ext=extension(n);
-        if(image(n)){pages.add(()->{try(InputStream in=input(u)){return bitmap(in);}});return;}
+        if(image(n)){
+            final String key=version==null?stamp(u):version;
+            pages.add(()->{
+                File f;
+                try{f=cached(u,key);}catch(IOException e){try(InputStream in=input(u)){return bitmap(in);}}
+                try(InputStream in=new FileInputStream(f)){return bitmap(in);}
+            });return;
+        }
         if(ext.equals("pdf")){
             pdfFile=copy(u);
             ParcelFileDescriptor fd=ParcelFileDescriptor.open(pdfFile,ParcelFileDescriptor.MODE_READ_ONLY);
@@ -185,7 +226,10 @@ final class BookSource implements Closeable {
             for(int i=0;i<bodies.getLength();i++){NodeList ps=((Element)bodies.item(i)).getElementsByTagNameNS("*","p");StringBuilder b=new StringBuilder();for(int j=0;j<ps.getLength();j++)b.append(ps.item(j).getTextContent()).append("\n\n");text(b.toString());}return;
         }
         if(archive(n)||ext.equals("epub")){
-            ZipFile zip=new ZipFile(copy(u));handles.add(zip);
+            File file;
+            if(archive(n)){try{file=cached(u,version==null?stamp(u):version);}catch(IOException e){file=copy(u);}}
+            else file=copy(u);
+            ZipFile zip=new ZipFile(file);handles.add(zip);
             if(ext.equals("epub")){epub(zip);return;}
             ArrayList<ZipEntry> entries=new ArrayList<>();Enumeration<? extends ZipEntry> en=zip.entries();
             while(en.hasMoreElements()){ZipEntry e=en.nextElement();if(!e.isDirectory()&&!e.getName().startsWith("__MACOSX/")&&image(e.getName()))entries.add(e);}
