@@ -18,6 +18,25 @@ import org.w3c.dom.*;
 final class BookSource implements Closeable {
     interface Page { Object load() throws Exception; }
     final ArrayList<Page> pages = new ArrayList<>();
+    static final class Chapter {
+        final String name; final int start,end;
+        Chapter(String name,int start,int end){this.name=name;this.start=start;this.end=end;}
+    }
+    final ArrayList<Chapter> chapters = new ArrayList<>();
+    static String chapterName(String path) {
+        String[] parts=path.split("/");
+        for(int i=0;i<parts.length;i++){
+            String p=parts[i].replaceFirst("(?i)\\.(cbz|zip)$","");
+            if(p.matches("[0-9]+"))parts[i]="Глава "+p.replaceFirst("^0+(?!$)","");
+            else parts[i]=p;
+        }
+        return String.join(" / ",parts);
+    }
+    void chapter(String path,int start){if(pages.size()>start)chapters.add(new Chapter(chapterName(path.isEmpty()?"Страницы":path),start,pages.size()));}
+    static int chapterIndex(List<Chapter> list,int page){
+        for(int i=0;i<list.size();i++){Chapter c=list.get(i);if(page>=c.start&&page<c.end)return i;}
+        return -1;
+    }
     final ArrayList<AutoCloseable> handles = new ArrayList<>();
     final ArrayList<File> temp = new ArrayList<>();
     final Context ctx;
@@ -51,7 +70,7 @@ final class BookSource implements Closeable {
     static BookSource open(Context c,Uri u,String filename,boolean folder) throws Exception {
         BookSource s=new BookSource(c);
         try {
-            if(folder)s.folder(u,DocumentsContract.getTreeDocumentId(u),0);
+            if(folder)s.folder(u,DocumentsContract.getTreeDocumentId(u),0,"");
             else s.add(u,filename);
             if(s.pages.isEmpty())throw new IOException("Нет поддерживаемых страниц");
             return s;
@@ -66,20 +85,29 @@ final class BookSource implements Closeable {
         return f;
     }
     static class Child {String id,name,mime;Child(String i,String n,String m){id=i;name=n;mime=m;}}
-    void folder(Uri tree,String id,int depth) throws Exception {
+    void folder(Uri tree,String id,int depth,String path) throws Exception {
         if(depth>32)throw new IOException("Слишком много вложенных папок");
         Uri children=DocumentsContract.buildChildDocumentsUriUsingTree(tree,id);
         ArrayList<Child> list=new ArrayList<>();
         try(Cursor q=ctx.getContentResolver().query(children,new String[]{"document_id","_display_name","mime_type"},null,null,null)){
             if(q==null)throw new IOException("Папка недоступна");
-            while(q.moveToNext())list.add(new Child(q.getString(0),q.getString(1),q.getString(2)));
+            while(q.moveToNext()){String name=q.getString(1);if(name!=null&&!name.startsWith("."))list.add(new Child(q.getString(0),name,q.getString(2)));}
         }
         list.sort((a,b)->natural(a.name,b.name));
+        int run=-1;
         for(Child ch:list){
-            if(ch.name==null||ch.name.startsWith("."))continue;
-            if(DocumentsContract.Document.MIME_TYPE_DIR.equals(ch.mime))folder(tree,ch.id,depth+1);
-            else if(image(ch.name)||archive(ch.name))add(DocumentsContract.buildDocumentUriUsingTree(tree,ch.id),ch.name);
+            boolean dir=DocumentsContract.Document.MIME_TYPE_DIR.equals(ch.mime);
+            String sub=path.isEmpty()?ch.name:path+"/"+ch.name;
+            if(dir||archive(ch.name)){
+                if(run>=0){chapter(path,run);run=-1;}
+                if(dir)folder(tree,ch.id,depth+1,sub);
+                else {int start=pages.size();add(DocumentsContract.buildDocumentUriUsingTree(tree,ch.id),ch.name);chapter(sub,start);}
+            }else if(image(ch.name)){
+                if(run<0)run=pages.size();
+                add(DocumentsContract.buildDocumentUriUsingTree(tree,ch.id),ch.name);
+            }
         }
+        if(run>=0)chapter(path,run);
     }
     static Bitmap bitmap(InputStream in) throws IOException {
         Bitmap b=BitmapFactory.decodeStream(in);if(b==null)throw new IOException("Не удалось открыть изображение");return b;
