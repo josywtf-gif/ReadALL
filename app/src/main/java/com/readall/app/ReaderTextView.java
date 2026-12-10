@@ -59,20 +59,25 @@ final class ReaderTextView extends View {
                 .setBreakStrategy(Layout.BREAK_STRATEGY_HIGH_QUALITY)
                 .setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_NORMAL).build();
         starts.clear();
-        int count=layout.getLineCount(),start=0,available=h-2*vertical;
+        int count=layout.getLineCount(),available=h-2*vertical;
+        if(anchor<0){anchor=layout.getLineStart(layout.getLineForVertical(Math.max(0,legacyScroll)));legacyScroll=0;}
+        int anchorLine=anchor>=content.length()?Math.max(0,count-1):layout.getLineForOffset(Math.max(0,anchor));
+        if(anchor>=content.length())while(anchorLine>0&&layout.getLineTop(count)-layout.getLineTop(anchorLine-1)<=available)anchorLine--;
+        int end=anchorLine;
+        while(end>0){
+            int start=end-1;
+            while(start>0&&layout.getLineTop(end)-layout.getLineTop(start-1)<=available)start--;
+            starts.add(0,start);end=start;
+        }
+        current=starts.size();
+        int start=anchorLine;
         while(start<count){
             starts.add(start);
             int next=start+1,top=layout.getLineTop(start);
             while(next<count&&layout.getLineBottom(next)-top<=available)next++;
             start=next;
         }
-        if(starts.isEmpty())starts.add(0);
-        if(anchor<0){anchor=layout.getLineStart(layout.getLineForVertical(Math.max(0,legacyScroll)));legacyScroll=0;}
-        current=0;
-        for(int i=1;i<starts.size();i++){
-            if(layout.getLineStart(starts.get(i))>anchor)break;
-            current=i;
-        }
+        if(starts.isEmpty()){starts.add(0);current=0;}
         report();invalidate();
     }
     private void report(){
