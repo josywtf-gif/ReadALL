@@ -1,0 +1,116 @@
+package com.readall.app;
+
+import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.Typeface;
+import android.text.Layout;
+import android.text.StaticLayout;
+import android.text.TextPaint;
+import android.util.TypedValue;
+import android.view.GestureDetector;
+import android.view.MotionEvent;
+import android.view.View;
+import java.util.ArrayList;
+
+final class ReaderTextView extends View {
+    interface Actions {
+        void toggle();
+        void turn(int direction);
+        void position(int offset,int screenPage,int screenCount);
+    }
+    private final String content;
+    private final TextPaint paint=new TextPaint(TextPaint.ANTI_ALIAS_FLAG);
+    private final Actions actions;
+    private final boolean rtl;
+    private final GestureDetector gesture;
+    private final int margin,vertical;
+    private final ArrayList<Integer> starts=new ArrayList<>();
+    private StaticLayout layout;
+    private int anchor,legacyScroll,current;
+    private float downX,downY;
+    private boolean multi;
+    ReaderTextView(Context context,String content,int fontSize,int color,int offset,int scroll,boolean rtl,Actions actions){
+        super(context);
+        this.content=content;this.rtl=rtl;this.actions=actions;anchor=offset;legacyScroll=scroll;
+        margin=Math.round(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP,18,getResources().getDisplayMetrics()));
+        vertical=Math.round(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP,12,getResources().getDisplayMetrics()));
+        paint.setTypeface(Typeface.SERIF);paint.setColor(color);
+        paint.setTextSize(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP,fontSize,getResources().getDisplayMetrics()));
+        setFocusable(true);setClickable(true);
+        gesture=new GestureDetector(context,new GestureDetector.SimpleOnGestureListener(){
+            @Override public boolean onDown(MotionEvent e){return true;}
+            @Override public boolean onSingleTapUp(MotionEvent e){
+                if(multi)return false;
+                float x=e.getX()/Math.max(1,getWidth());
+                if(x<.32f)actions.turn(rtl?1:-1);
+                else if(x>.68f)actions.turn(rtl?-1:1);
+                else performClick();
+                return true;
+            }
+        });
+    }
+    @Override public boolean performClick(){super.performClick();actions.toggle();return true;}
+    @Override protected void onSizeChanged(int w,int h,int oldw,int oldh){
+        if(w<=2*margin||h<=2*vertical)return;
+        if(layout!=null&&!starts.isEmpty())anchor=layout.getLineStart(starts.get(current));
+        layout=StaticLayout.Builder.obtain(content,0,content.length(),paint,w-2*margin)
+                .setAlignment(Layout.Alignment.ALIGN_NORMAL).setIncludePad(true)
+                .setLineSpacing(vertical/4f,1.08f)
+                .setBreakStrategy(Layout.BREAK_STRATEGY_HIGH_QUALITY)
+                .setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_NORMAL).build();
+        starts.clear();
+        int count=layout.getLineCount(),start=0,available=h-2*vertical;
+        while(start<count){
+            starts.add(start);
+            int next=start+1,top=layout.getLineTop(start);
+            while(next<count&&layout.getLineBottom(next)-top<=available)next++;
+            start=next;
+        }
+        if(starts.isEmpty())starts.add(0);
+        if(anchor<0){anchor=layout.getLineStart(layout.getLineForVertical(Math.max(0,legacyScroll)));legacyScroll=0;}
+        current=0;
+        for(int i=1;i<starts.size();i++){
+            if(layout.getLineStart(starts.get(i))>anchor)break;
+            current=i;
+        }
+        report();invalidate();
+    }
+    private void report(){
+        if(layout==null||starts.isEmpty())return;
+        int line=starts.get(current);anchor=layout.getLineStart(line);
+        int end=current+1<starts.size()?layout.getLineStart(starts.get(current+1)):content.length();
+        setContentDescription(content.substring(Math.min(anchor,content.length()),Math.min(end,content.length())));
+        actions.position(anchor,current+1,starts.size());
+    }
+    boolean turn(int direction){
+        if(layout==null||starts.isEmpty())return false;
+        int next=current+direction;
+        if(next<0||next>=starts.size())return false;
+        current=next;report();invalidate();return true;
+    }
+    @Override protected void onDraw(Canvas canvas){
+        super.onDraw(canvas);
+        if(layout==null||starts.isEmpty())return;
+        int start=starts.get(current),end=current+1<starts.size()?starts.get(current+1):layout.getLineCount();
+        int top=layout.getLineTop(start),bottom=layout.getLineTop(end);
+        int save=canvas.save();
+        canvas.clipRect(margin,vertical,getWidth()-margin,Math.min(getHeight()-vertical,vertical+bottom-top));
+        canvas.translate(margin,vertical-top);
+        layout.draw(canvas);canvas.restoreToCount(save);
+    }
+    @Override public boolean onTouchEvent(MotionEvent e){
+        int action=e.getActionMasked();
+        if(action==MotionEvent.ACTION_DOWN){multi=false;downX=e.getX();downY=e.getY();}
+        if(e.getPointerCount()>1)multi=true;
+        if(!multi)gesture.onTouchEvent(e);
+        else if(action==MotionEvent.ACTION_POINTER_DOWN){
+            MotionEvent cancel=MotionEvent.obtain(e);cancel.setAction(MotionEvent.ACTION_CANCEL);gesture.onTouchEvent(cancel);cancel.recycle();
+        }
+        if(action==MotionEvent.ACTION_UP&&!multi){
+            float dx=e.getX()-downX,dy=e.getY()-downY;
+            if(Math.abs(dx)>getWidth()*.15f&&Math.abs(dx)>Math.abs(dy)*1.5f)
+                actions.turn(dx<0?(rtl?-1:1):(rtl?1:-1));
+        }
+        return true;
+    }
+}
