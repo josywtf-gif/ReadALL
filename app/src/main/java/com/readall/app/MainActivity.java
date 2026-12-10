@@ -159,11 +159,11 @@ public class MainActivity extends Activity {
    public View getView(int position,View convertView,android.view.ViewGroup parent){
     LinearLayout item;
     if(convertView instanceof LinearLayout)item=(LinearLayout)convertView;
-    else{item=col();item.setPadding(dp(12),dp(12),dp(12),dp(12));item.addView(text("",15,FG));TextView sample=text("",18,FG);sample.setMaxLines(3);sample.setEllipsize(TextUtils.TruncateAt.END);item.addView(sample);}
+    else{item=col();item.setPadding(dp(12),dp(12),dp(12),dp(12));item.addView(text("",15,FG));TextView sample=text("",18,FG);sample.setMaxLines(4);sample.setLineSpacing(dp(3),1.08f);sample.setEllipsize(TextUtils.TruncateAt.END);item.addView(sample);}
     ReaderFonts.Entry entry=fonts.get(position);boolean current=entry.id.equals(readerFont);
     TextView label=(TextView)item.getChildAt(0),sample=(TextView)item.getChildAt(1);
     label.setText((current?"■  ":"□  ")+entry.name);label.setTextColor(FG);
-    sample.setText(ReaderFonts.SAMPLE);sample.setTypeface(readerFonts.typeface(entry.id));sample.setTextSize(Math.max(16,Math.min(textSize,24)));sample.setTextColor(FG);
+    sample.setText(ReaderFonts.SAMPLE);sample.setTypeface(readerFonts.typeface(entry.id));sample.setTextSize(textSize);sample.setTextColor(FG);
     item.setBackgroundColor(current?PANEL:BG);return item;
    }
   };
