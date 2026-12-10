@@ -8,7 +8,6 @@ import android.net.Uri;
 import android.os.ParcelFileDescriptor;
 import android.provider.DocumentsContract;
 import android.provider.OpenableColumns;
-import android.text.Html;
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader;
 import com.tom_roush.pdfbox.pdmodel.PDDocument;
 import com.tom_roush.pdfbox.io.MemoryUsageSetting;
@@ -16,8 +15,6 @@ import com.tom_roush.pdfbox.text.PDFTextStripper;
 import java.io.*;
 import java.util.*;
 import java.util.zip.*;
-import javax.xml.parsers.DocumentBuilderFactory;
-import org.w3c.dom.*;
 import org.json.*;
 
 final class BookSource implements Closeable {
@@ -60,10 +57,10 @@ final class BookSource implements Closeable {
                 if(!textUnavailable && index<textDocument.getNumberOfPages()){
                     PDFTextStripper stripper=new PDFTextStripper();
                     stripper.setSortByPosition(true);
-                    stripper.setLineSeparator(" ");stripper.setParagraphEnd("\n\n");
+                    stripper.setLineSeparator("\n");stripper.setParagraphEnd("\n\n");
                     stripper.setStartPage(index+1);stripper.setEndPage(index+1);
                     String content=stripper.getText(textDocument).trim();
-                    if(!content.isEmpty())return content;
+                    if(!content.isEmpty()){List<BookText.Block> blocks=BookText.plain(content,true);if(!blocks.isEmpty())return new BookText(blocks);}
                 }
             }catch(Exception e){textUnavailable=true;android.util.Log.w("ReadALL", "PDF text unavailable; rendering original page",e);}
         }
@@ -187,17 +184,21 @@ final class BookSource implements Closeable {
         if(s.indexOf('\uFFFD')>=0)s=new String(b,java.nio.charset.Charset.forName("windows-1251"));
         return s.replace("\uFEFF","");
     }
-    void text(String content){
-        String s=content.trim();
-        for(int p=0;p<s.length();){
-            int end=Math.min(p+6000,s.length());
-            if(end<s.length()){
-                int split=s.lastIndexOf('\n',end);if(split>p+3000)end=split+1;
-                else {split=s.lastIndexOf(' ',end);if(split>p+3000)end=split+1;}
-                if(end<s.length()&&Character.isHighSurrogate(s.charAt(end-1)))end--;
+    void text(String content){structured(BookText.plain(content,false),true);}
+    void addTextPages(List<BookText.Block> blocks){
+        for(BookText part:BookText.paginate(blocks))pages.add(()->part);
+    }
+    void structured(List<BookText.Block> blocks,boolean indexChapters){
+        if(!indexChapters){addTextPages(blocks);return;}
+        ArrayList<BookText.Block> section=new ArrayList<>();String title=null;
+        for(BookText.Block block:blocks){
+            if(block.kind==BookText.Kind.HEADING){
+                if(!section.isEmpty()){int start=pages.size();addTextPages(section);if(title!=null&&pages.size()>start)chapters.add(new Chapter(title,start,pages.size()));section.clear();}
+                title=block.text;
             }
-            final String part=s.substring(p,end);pages.add(()->part);p=end;
+            section.add(block);
         }
+        if(!section.isEmpty()){int start=pages.size();addTextPages(section);if(title!=null&&pages.size()>start)chapters.add(new Chapter(title,start,pages.size()));}
     }
     void add(Uri u,String n) throws Exception {add(u,n,null);}
     void add(Uri u,String n,String version) throws Exception {
@@ -225,8 +226,7 @@ final class BookSource implements Closeable {
         }
         if(ext.equals("txt")){text(decode(read(input(u),32*1024*1024)));return;}
         if(ext.equals("fb2")){
-            Document d=xml(read(input(u),32*1024*1024));NodeList bodies=d.getElementsByTagNameNS("*","body");
-            for(int i=0;i<bodies.getLength();i++){NodeList ps=((Element)bodies.item(i)).getElementsByTagNameNS("*","p");StringBuilder b=new StringBuilder();for(int j=0;j<ps.getLength();j++)b.append(ps.item(j).getTextContent()).append("\n\n");text(b.toString());}return;
+            structured(BookMarkup.fb2(read(input(u),32*1024*1024)),true);return;
         }
         if(archive(n)||ext.equals("epub")){
             File file;
@@ -234,6 +234,11 @@ final class BookSource implements Closeable {
             else file=copy(u);
             ZipFile zip=new ZipFile(file);handles.add(zip);
             if(ext.equals("epub")){epub(zip);return;}
+            if(ext.equals("zip")){
+                ArrayList<ZipEntry> fb2=new ArrayList<>();Enumeration<? extends ZipEntry> files=zip.entries();
+                while(files.hasMoreElements()){ZipEntry item=files.nextElement();if(!item.isDirectory()&&extension(item.getName()).equals("fb2"))fb2.add(item);}
+                if(fb2.size()==1){structured(BookMarkup.fb2(read(zip.getInputStream(fb2.get(0)),32*1024*1024)),true);return;}
+            }
             ArrayList<ZipEntry> entries=new ArrayList<>();Enumeration<? extends ZipEntry> en=zip.entries();
             while(en.hasMoreElements()){ZipEntry e=en.nextElement();if(!e.isDirectory()&&!e.getName().startsWith("__MACOSX/")&&image(e.getName()))entries.add(e);}
             entries.sort((a,b)->natural(a.getName(),b.getName()));
@@ -242,31 +247,35 @@ final class BookSource implements Closeable {
         }
         throw new IOException("Формат не поддерживается");
     }
-    static Document xml(byte[] bytes) throws Exception {
-        DocumentBuilderFactory f=DocumentBuilderFactory.newInstance();f.setNamespaceAware(true);
-        f.setFeature("http://xml.org/sax/features/external-general-entities",false);
-        f.setFeature("http://xml.org/sax/features/external-parameter-entities",false);
-        f.setFeature("http://apache.org/xml/features/disallow-doctype-decl",true);
-        return f.newDocumentBuilder().parse(new ByteArrayInputStream(bytes));
+    static org.jsoup.nodes.Document xml(byte[] bytes) throws IOException {
+        return org.jsoup.Jsoup.parse(new ByteArrayInputStream(bytes),null,"",org.jsoup.parser.Parser.xmlParser());
+    }
+    static List<org.jsoup.nodes.Element> elements(org.jsoup.nodes.Document d,String name){
+        ArrayList<org.jsoup.nodes.Element> result=new ArrayList<>();
+        for(org.jsoup.nodes.Element el:d.getAllElements()){
+            String tag=el.normalName();int colon=tag.indexOf(':');if(colon>=0)tag=tag.substring(colon+1);
+            if(tag.equalsIgnoreCase(name))result.add(el);
+        }
+        return result;
     }
     static byte[] entry(ZipFile z,String n) throws IOException {
         ZipEntry e=z.getEntry(n);if(e==null)throw new IOException("Повреждён EPUB: "+n);return read(z.getInputStream(e),8*1024*1024);
     }
     void epub(ZipFile z) throws Exception {
-        Document container=xml(entry(z,"META-INF/container.xml"));
-        NodeList roots=container.getElementsByTagNameNS("*","rootfile");
-        if(roots.getLength()==0)throw new IOException("Нет оглавления EPUB");
-        String opf=((Element)roots.item(0)).getAttribute("full-path");
-        Document doc=xml(entry(z,opf));
+        org.jsoup.nodes.Document container=xml(entry(z,"META-INF/container.xml"));
+        List<org.jsoup.nodes.Element> roots=elements(container,"rootfile");
+        if(roots.isEmpty())throw new IOException("Нет оглавления EPUB");
+        String opf=roots.get(0).attr("full-path");
+        org.jsoup.nodes.Document doc=xml(entry(z,opf));
         HashMap<String,String> items=new HashMap<>();
-        NodeList manifest=doc.getElementsByTagNameNS("*","item");
-        for(int i=0;i<manifest.getLength();i++){Element el=(Element)manifest.item(i);items.put(el.getAttribute("id"),el.getAttribute("href"));}
-        NodeList spine=doc.getElementsByTagNameNS("*","itemref");
-        for(int i=0;i<spine.getLength();i++){
-            String href=items.get(((Element)spine.item(i)).getAttribute("idref"));if(href==null)continue;
+        for(org.jsoup.nodes.Element el:elements(doc,"item"))items.put(el.attr("id"),el.attr("href"));
+        List<org.jsoup.nodes.Element> spine=elements(doc,"itemref");
+        for(int i=0;i<spine.size();i++){
+            String href=items.get(spine.get(i).attr("idref"));if(href==null)continue;
             String path=new java.net.URI(null,null,"/"+opf,null).resolve(href).normalize().getPath().substring(1);
-            String html=decode(entry(z,path));
-            text(Html.fromHtml(html,Html.FROM_HTML_MODE_LEGACY).toString());
+            List<BookText.Block> blocks=BookMarkup.epub(entry(z,path));
+            int start=pages.size();int before=chapters.size();structured(blocks,true);
+            if(chapters.size()==before&&pages.size()>start){String title="Раздел "+(i+1);chapters.add(new Chapter(title,start,pages.size()));}
         }
     }
     @Override public void close(){for(AutoCloseable c:handles)try{c.close();}catch(Exception ignored){}for(File f:temp)f.delete();}
