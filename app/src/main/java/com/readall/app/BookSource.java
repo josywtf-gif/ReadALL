@@ -18,7 +18,7 @@ import org.w3c.dom.*;
 final class BookSource implements Closeable {
     interface Page { Object load() throws Exception; }
     final ArrayList<Page> pages = new ArrayList<>();
-    final ArrayList<Closeable> handles = new ArrayList<>();
+    final ArrayList<AutoCloseable> handles = new ArrayList<>();
     final ArrayList<File> temp = new ArrayList<>();
     final Context ctx;
     BookSource(Context c) {ctx=c;}
@@ -166,5 +166,5 @@ final class BookSource implements Closeable {
             text(Html.fromHtml(html,Html.FROM_HTML_MODE_LEGACY).toString());
         }
     }
-    @Override public void close(){for(Closeable c:handles)try{c.close();}catch(Exception ignored){}for(File f:temp)f.delete();}
+    @Override public void close(){for(AutoCloseable c:handles)try{c.close();}catch(Exception ignored){}for(File f:temp)f.delete();}
 }
